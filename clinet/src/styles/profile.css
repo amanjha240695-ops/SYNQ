@@ -1,0 +1,253 @@
+/* =========================================
+   Profile & Notification Styles
+   ========================================= */
+.synq-workspace-subtitle {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-top: 4px;
+}
+
+.synq-appearance-title {
+  font-size: 1.15rem;
+  margin-bottom: 6px;
+}
+
+.synq-appearance-desc {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  margin-bottom: 18px;
+}
+
+.synq-setting-title {
+  font-weight: 600;
+}
+
+.synq-setting-title.with-icon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.synq-setting-desc {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.synq-empty-state-box {
+  text-align: center;
+  padding: 28px 12px;
+  color: var(--text-secondary);
+}
+
+.synq-empty-state-box.notifications {
+  padding: 32px 12px;
+}
+
+.synq-empty-state-icon {
+  margin-bottom: 8px;
+  opacity: 0.6;
+}
+
+.synq-blocked-user-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.synq-blocked-user-handle {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.synq-notif-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.synq-notif-panel-title {
+  font-size: 1.15rem;
+}
+
+.synq-notif-panel-sub {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.synq-notif-item-body {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+/* ProfileCard */
+.synq-profile-card {
+  max-width: 540px;
+  margin: 0 auto;
+}
+
+.synq-profile-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.synq-profile-avatar-wrap {
+  position: relative;
+}
+
+.synq-profile-camera-btn {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.synq-profile-name {
+  margin-top: 12px;
+  font-size: 1.22rem;
+}
+
+.synq-profile-handle-btn {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--brand-accent);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.synq-profile-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.synq-profile-info-tile {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--bg-elevated);
+}
+
+.synq-profile-info-label {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.synq-profile-info-value {
+  font-size: 0.84rem;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.synq-profile-info-value.email {
+  word-break: break-all;
+}
+
+.synq-profile-upload-wrap {
+  margin-bottom: 14px;
+}
+
+.synq-profile-upload-track {
+  height: 6px;
+  background: var(--bg-main);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.synq-profile-upload-fill {
+  height: 100%;
+  background: var(--brand-accent);
+}
+
+.synq-profile-upload-text {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.synq-profile-status-banner {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--brand-accent-soft);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  margin-bottom: 14px;
+}
+
+/* ProfilePicture */
+.synq-avatar-wrapper {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.synq-avatar-img {
+  border-radius: 9999px;
+  object-fit: cover;
+  display: block;
+}
+
+.synq-avatar-fallback {
+  border-radius: 9999px;
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* NotificationPanel */
+.synq-notif-modal-empty {
+  text-align: center;
+  padding: 20px 0;
+  color: var(--text-secondary);
+}
+
+.synq-notif-modal-empty-text {
+  font-size: 0.88rem;
+}
+
+.synq-notif-modal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.synq-notif-modal-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+}
+
+.synq-notif-modal-title {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.synq-notif-modal-body {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}

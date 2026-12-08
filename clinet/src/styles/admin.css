@@ -1,0 +1,404 @@
+/* =========================================
+   Admin Panel & User Review Styles
+   ========================================= */
+.synq-admin-page {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 20px;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+}
+
+.synq-admin-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.synq-admin-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.synq-admin-title {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.synq-admin-subtitle {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.synq-admin-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.synq-admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.synq-admin-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.synq-admin-tab-btn.active {
+  background-color: var(--bg-elevated);
+  color: var(--brand-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.synq-admin-error {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background-color: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  font-size: 0.85rem;
+}
+
+/* Dedicated Admin Login Gate */
+.synq-admin-gate-wrap {
+  min-height: 70vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.synq-admin-gate-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 24px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.synq-admin-gate-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background-color: var(--brand-accent-soft);
+  color: var(--brand-primary);
+  margin-bottom: 12px;
+}
+
+.synq-admin-gate-form {
+  margin-top: 16px;
+}
+
+/* Stats Grid */
+.synq-admin-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.synq-admin-stat-card {
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.synq-admin-stat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.synq-admin-stat-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: var(--brand-accent-soft);
+  color: var(--brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.synq-admin-stat-value {
+  font-size: 1.55rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.synq-admin-stat-meta {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+/* Panel Sections */
+.synq-admin-panel {
+  padding: 20px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.synq-admin-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.synq-admin-panel-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.synq-admin-panel-desc {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.synq-admin-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.synq-admin-select {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+/* Reviews List */
+.synq-admin-reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.synq-admin-review-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.synq-admin-review-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.synq-admin-review-author {
+  font-weight: 700;
+  font-size: 0.92rem;
+}
+
+.synq-admin-review-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.synq-admin-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  background-color: var(--brand-accent-soft);
+  color: var(--brand-primary);
+}
+
+.synq-admin-review-comment {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.synq-admin-review-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+/* Reports Table */
+.synq-admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.synq-admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.synq-admin-table th,
+.synq-admin-table td {
+  padding: 11px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.synq-admin-table th {
+  font-weight: 700;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface);
+}
+
+/* Settings & Upgrades */
+.synq-admin-list-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.synq-admin-setting-card {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.synq-admin-setting-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.synq-admin-setting-sub {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.synq-admin-empty {
+  text-align: center;
+  padding: 28px 14px;
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+/* Review Modal */
+.synq-review-stars-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.synq-review-star-btn {
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.synq-review-star-btn.active {
+  background-color: var(--brand-accent-soft);
+  color: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.synq-review-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+/* Mobile Responsive (360px - 480px) */
+@media (max-width: 480px) {
+  .synq-admin-page {
+    padding: 14px 10px;
+  }
+
+  .synq-admin-gate-card {
+    padding: 18px 14px;
+  }
+
+  .synq-admin-title {
+    font-size: 1.2rem;
+  }
+
+  .synq-admin-panel {
+    padding: 14px;
+  }
+
+  .synq-admin-tab-btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+
+  .synq-admin-stat-value {
+    font-size: 1.3rem;
+  }
+}
+
+/* Full-screen route loader */
+.synq-app-loader {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

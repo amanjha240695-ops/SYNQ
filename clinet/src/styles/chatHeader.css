@@ -1,0 +1,64 @@
+.synq-header-profile-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.synq-header-info {
+  min-width: 0;
+}
+
+.synq-header-name {
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.synq-header-subtext {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.synq-header-subtext.typing {
+  color: var(--brand-accent);
+}
+
+.synq-header-actions-wrap {
+  position: relative;
+}
+
+.synq-header-menu {
+  position: absolute;
+  right: 0;
+  top: 44px;
+  width: 225px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  padding: 6px;
+  z-index: 60;
+}
+
+.synq-header-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.synq-header-menu-item:hover {
+  background-color: var(--bg-surface);
+}
+
+.synq-header-menu-item.danger {
+  color: #dc2626;
+}

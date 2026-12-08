@@ -1,0 +1,62 @@
+/* =========================================
+   Stickers Components Styles
+   ========================================= */
+.synq-custom-sticker-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.synq-custom-sticker-hint {
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.synq-sticker-picker-panel {
+  padding: 14px;
+  background-color: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.synq-sticker-picker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.synq-sticker-picker-title {
+  font-size: 0.88rem;
+}
+
+.synq-sticker-picker-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.synq-sticker-toggle-btn {
+  padding: 5px 10px;
+  font-size: 0.78rem;
+}
+
+.synq-sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 10px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.synq-sticker-item-btn {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  cursor: pointer;
+}
+
+.synq-sticker-item-img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+}

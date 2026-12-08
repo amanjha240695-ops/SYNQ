@@ -1,0 +1,80 @@
+.synq-chat-empty-state {
+  align-items: center;
+  justify-content: center;
+}
+
+.synq-welcome-logo {
+  margin-bottom: 16px;
+}
+
+.synq-welcome-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.synq-welcome-desc {
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
+.synq-older-loader-bar {
+  text-align: center;
+  padding: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.synq-unread-divider-pill {
+  align-self: center;
+  margin: 10px 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--brand-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.synq-jump-bottom-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 84px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.synq-jump-bottom-btn.has-new {
+  padding: 8px 14px;
+  background-color: var(--brand-accent);
+  color: #ffffff;
+}
+
+.synq-blocked-banner {
+  flex-shrink: 0;
+  padding: 16px;
+  text-align: center;
+  background-color: var(--bg-elevated);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.synq-blocked-banner-text {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}

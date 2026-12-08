@@ -1,0 +1,149 @@
+/* =========================================
+   Global Responsive Breakpoints for Synq
+   ========================================= */
+
+/* Small mobile screens (up to 480px, including 360px - 400px) */
+@media (max-width: 480px) {
+  .synq-chat-header {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .synq-chat-header-user,
+  .synq-chat-header-info {
+    min-width: 0;
+    flex: 1;
+    gap: 8px;
+  }
+
+  .synq-chat-header-name,
+  .synq-chat-header-title {
+    font-size: 0.9rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .synq-chat-header-status,
+  .synq-chat-header-sub {
+    font-size: 0.68rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .synq-chat-header-actions {
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .synq-icon-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .synq-messages-area {
+    padding: 12px 10px;
+    gap: 10px;
+  }
+
+  .synq-msg-bubble {
+    max-width: 86%;
+    font-size: 0.86rem;
+  }
+
+  .synq-msg-call-bubble {
+    min-width: 0;
+    width: 100%;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .synq-msg-call-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .synq-msg-call-title {
+    font-size: 0.8rem;
+  }
+
+  .synq-msg-call-sub {
+    font-size: 0.68rem;
+  }
+
+  .synq-composer-wrap {
+    padding: 6px 8px;
+  }
+
+  .synq-composer-bar {
+    gap: 4px;
+    padding: 4px 6px;
+    min-width: 0;
+  }
+
+  .synq-composer-input {
+    min-width: 0;
+    flex: 1 1 auto;
+    width: 100%;
+    font-size: 0.84rem;
+    padding: 6px 8px;
+  }
+
+  .synq-send-btn {
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+  }
+
+  .synq-call-card {
+    padding: 20px 14px;
+    border-radius: 16px;
+  }
+
+  .synq-call-incoming-actions {
+    gap: 24px;
+  }
+
+  .synq-call-active-actions {
+    gap: 12px;
+  }
+}
+
+/* Extra-narrow phones (360px and below) */
+@media (max-width: 365px) {
+  .synq-chat-header {
+    padding: 6px 8px;
+  }
+
+  .synq-chat-header-name,
+  .synq-chat-header-title {
+    font-size: 0.84rem;
+  }
+
+  .synq-icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .synq-composer-bar {
+    gap: 2px;
+    padding: 4px;
+  }
+
+  .synq-composer-input {
+    font-size: 0.8rem;
+    padding: 5px 6px;
+  }
+
+  .synq-send-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .synq-msg-call-bubble {
+    flex-wrap: wrap;
+  }
+}
