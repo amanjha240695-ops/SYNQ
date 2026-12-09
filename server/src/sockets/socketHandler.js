@@ -2,8 +2,6 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const Conversation = require('../models/Conversation');
-const Message = require('../models/Message');
-const { MESSAGE_TYPES } = require('../constants/messageTypes');
 const { registerPresenceHandlers } = require('./presenceHandler');
 const { registerMessageHandlers } = require('./messageHandler');
 const { checkCanInteract } = require('../controllers/syncRequestController');
@@ -103,24 +101,25 @@ const initializeSocket = (io) => {
   });
 
   io.on('connection', (socket) => {
-    const userRoomId = socket.user._id.toString();
-    // Join personal room so direct user-targeted events (like Sync requests) arrive reliably
+    const userRoomId = String(socket.user._id);
+    // Join personal room so direct user-targeted events (like Sync requests, messages, calls) arrive reliably
     socket.join(userRoomId);
     console.log(`Authenticated socket connected: ${socket.user.username} (${socket.id})`);
 
     registerPresenceHandlers(io, socket);
     registerMessageHandlers(io, socket);
 
-    // WebRTC call signaling relay with Sync, silent block, and silent archive enforcement
+    // WebRTC call signaling relay with Sync and block enforcement
     socket.on('call:offer', async ({ to, offer, callType } = {}) => {
       try {
-        if (!mongoose.isValidObjectId(to) || socket.user._id.toString() === to.toString()) {
+        const targetId = String(to || '');
+        if (!mongoose.isValidObjectId(targetId) || userRoomId === targetId) {
           return;
         }
 
         const { callerBlockedCallee, calleeBlockedCaller } = await getBlockStatus(
           socket.user._id,
-          to
+          targetId
         );
 
         // Notify caller when they have blocked the target contact
@@ -137,7 +136,7 @@ const initializeSocket = (io) => {
         }
 
         // Enforce accepted Sync status before placing a direct call
-        const syncPermission = await checkCanInteract(socket.user._id, to);
+        const syncPermission = await checkCanInteract(socket.user._id, targetId);
         if (!syncPermission.allowed) {
           socket.emit('call:blocked', {
             message:
@@ -148,55 +147,16 @@ const initializeSocket = (io) => {
           return;
         }
 
-        // Check whether the recipient has archived the direct conversation
-        const directConv = await Conversation.findOne({
-          isGroup: false,
-          participants: { $all: [socket.user._id, to], $size: 2 },
-        });
-
-        const isArchivedForRecipient = (directConv?.archivedBy || []).some(
-          (id) => id.toString() === to.toString()
-        );
-
-        // Log missed call quietly without ringing when archived by recipient
-        if (isArchivedForRecipient && directConv) {
-          const missedCallMsg = await Message.create({
-            conversationId: directConv._id,
-            sender: socket.user._id,
-            receiver: to,
-            type: MESSAGE_TYPES.CALL,
-            content: `Missed ${callType || 'audio'} call`,
-            callInfo: {
-              callType: callType || 'audio',
-              status: 'missed',
-              durationSec: 0,
-            },
-            status: 'delivered',
-          });
-
-          const prevCount = directConv.unreadCounts.get(to.toString()) || 0;
-          directConv.unreadCounts.set(to.toString(), prevCount + 1);
-          directConv.lastMessage = missedCallMsg._id;
-          await directConv.save();
-
-          const populatedMissed = await Message.findById(missedCallMsg._id).populate(
-            'sender',
-            'name username avatar'
-          );
-          io.to(to.toString()).emit('message:receive', populatedMissed);
-          return;
-        }
-
-        io.to(to.toString()).emit('call:incoming', {
-          from: socket.user._id,
+        io.to(targetId).emit('call:incoming', {
+          from: userRoomId,
           caller: {
-            _id: socket.user._id,
+            _id: userRoomId,
             name: socket.user.name,
             username: socket.user.username,
             avatar: socket.user.avatar,
           },
           offer,
-          callType,
+          callType: callType || 'audio',
         });
       } catch (err) {
         console.error('Call offer error:', err);
@@ -205,8 +165,9 @@ const initializeSocket = (io) => {
 
     socket.on('call:answer', async ({ to, answer } = {}) => {
       try {
-        if (!(await canSignalPeer(socket.user._id, to))) return;
-        io.to(to.toString()).emit('call:accepted', { from: socket.user._id, answer });
+        const targetId = String(to || '');
+        if (!(await canSignalPeer(socket.user._id, targetId))) return;
+        io.to(targetId).emit('call:accepted', { from: userRoomId, answer });
       } catch (err) {
         console.error('Call answer error:', err);
       }
@@ -214,8 +175,9 @@ const initializeSocket = (io) => {
 
     socket.on('call:ice-candidate', async ({ to, candidate } = {}) => {
       try {
-        if (!(await canSignalPeer(socket.user._id, to))) return;
-        io.to(to.toString()).emit('call:ice-candidate', { from: socket.user._id, candidate });
+        const targetId = String(to || '');
+        if (!(await canSignalPeer(socket.user._id, targetId))) return;
+        io.to(targetId).emit('call:ice-candidate', { from: userRoomId, candidate });
       } catch (err) {
         console.error('Call ICE candidate error:', err);
       }
@@ -223,8 +185,9 @@ const initializeSocket = (io) => {
 
     socket.on('call:decline', async ({ to } = {}) => {
       try {
-        if (!(await canSignalPeer(socket.user._id, to))) return;
-        io.to(to.toString()).emit('call:declined', { from: socket.user._id });
+        const targetId = String(to || '');
+        if (!(await canSignalPeer(socket.user._id, targetId))) return;
+        io.to(targetId).emit('call:declined', { from: userRoomId });
       } catch (err) {
         console.error('Call decline error:', err);
       }
@@ -232,8 +195,9 @@ const initializeSocket = (io) => {
 
     socket.on('call:end', async ({ to } = {}) => {
       try {
-        if (!(await canSignalPeer(socket.user._id, to))) return;
-        io.to(to.toString()).emit('call:ended', { from: socket.user._id });
+        const targetId = String(to || '');
+        if (!(await canSignalPeer(socket.user._id, targetId))) return;
+        io.to(targetId).emit('call:ended', { from: userRoomId });
       } catch (err) {
         console.error('Call end error:', err);
       }

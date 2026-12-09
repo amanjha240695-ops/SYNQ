@@ -47,14 +47,16 @@ export const SocketProvider = ({ children }) => {
 
   useEffect(() => {
     if (!isAuthenticated) {
+      setSocket(null);
+      setIsConnected(false);
       return;
     }
 
     const clientSocket = createSocketClient();
+    setSocket(clientSocket);
     clientSocket.connect();
 
     const handleConnect = () => {
-      setSocket(clientSocket);
       setIsConnected(true);
       syncPendingMessages(clientSocket);
     };

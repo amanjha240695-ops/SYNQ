@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../hooks/useSocket';
@@ -43,6 +43,11 @@ const Chat = () => {
   const [syncStatusMap, setSyncStatusMap] = useState({});
   const [respondingSyncId, setRespondingSyncId] = useState(null);
 
+  const conversationsRef = useRef([]);
+  const blockedUsersRef = useRef([]);
+  const activeConversationIdRef = useRef('');
+  const keepChatsArchivedRef = useRef(true);
+
   const viewingArchived = searchParams.get('view') === 'archived';
   const keepChatsArchived =
     keepChatsArchivedOverride !== null
@@ -50,6 +55,22 @@ const Chat = () => {
       : user?.keepChatsArchived !== undefined
         ? Boolean(user.keepChatsArchived)
         : true;
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  useEffect(() => {
+    blockedUsersRef.current = blockedUsers;
+  }, [blockedUsers]);
+
+  useEffect(() => {
+    activeConversationIdRef.current = String(activeConversation?._id || '');
+  }, [activeConversation?._id]);
+
+  useEffect(() => {
+    keepChatsArchivedRef.current = keepChatsArchived;
+  }, [keepChatsArchived]);
 
   const handleOpenArchived = () => {
     setSearchParams({ view: 'archived' });
@@ -159,47 +180,49 @@ const Chat = () => {
     };
   }, [socket, currentUserId]);
 
+  // Keep real-time call and message listeners attached without re-registering on every state update
   useEffect(() => {
     if (!socket || !currentUserId) return;
 
     const handleIncomingCall = ({ from, caller, offer, callType }) => {
-      const isBlockedCaller = blockedUsers.some(
-        (b) => String(typeof b === 'object' ? b._id : b) === String(from)
+      const callerId = String(caller?._id || from || '');
+      if (!callerId || callerId === currentUserId) return;
+
+      const isBlockedCaller = blockedUsersRef.current.some(
+        (b) => String(typeof b === 'object' ? b._id : b) === callerId
       );
       if (isBlockedCaller) return;
 
-      const matchingConv = conversations.find(
-        (c) =>
-          !c.isGroup &&
-          c.participants?.some((p) => String(p._id || p.id) === String(from))
-      );
-      const isArchivedChat = (matchingConv?.archivedBy || []).some(
-        (entry) => String(typeof entry === 'object' ? entry._id : entry) === currentUserId
-      );
-      if (isArchivedChat) return;
-
       setCallState({
         isIncoming: true,
-        targetUser: caller || { _id: from, name: 'Synq User' },
+        targetUser: {
+          ...(caller || {}),
+          _id: callerId,
+          name: caller?.name || 'Synq User',
+        },
         offer,
-        callType,
+        callType: callType || 'audio',
       });
     };
 
     const handleSidebarMessageReceive = (incoming) => {
+      if (!incoming) return;
+      const incomingConvId = String(incoming.conversationId || '');
       const senderId = String(
-        typeof incoming.sender === 'object' ? incoming.sender?._id : incoming.sender
+        typeof incoming.sender === 'object' ? incoming.sender?._id : incoming.sender || ''
       );
-      const isFromOther = senderId && senderId !== currentUserId;
-      const isCurrentlyOpen = activeConversation?._id === incoming.conversationId;
+      const isFromOther = Boolean(senderId && senderId !== currentUserId);
+      const isCurrentlyOpen =
+        Boolean(activeConversationIdRef.current) &&
+        activeConversationIdRef.current === incomingConvId;
 
       setConversations((prev) => {
-        const target = prev.find((c) => c._id === incoming.conversationId);
+        const target = prev.find((c) => String(c._id) === incomingConvId);
         if (!target) {
           if (isFromOther && !isCurrentlyOpen) {
             playMessageReceiveSound();
           }
-          refreshConversationsFromServer();
+          void refreshConversationsFromServer();
           return prev;
         }
 
@@ -212,13 +235,13 @@ const Chat = () => {
         }
 
         const updatedList = prev.map((c) => {
-          if (c._id !== incoming.conversationId) return c;
+          if (String(c._id) !== incomingConvId) return c;
 
           const prevUnread = c.unreadCounts?.[currentUserId] || 0;
           const nextUnread = isFromOther && !isCurrentlyOpen ? prevUnread + 1 : 0;
 
           let nextArchivedBy = c.archivedBy || [];
-          if (isFromOther && isArchivedForMe && !keepChatsArchived) {
+          if (isFromOther && isArchivedForMe && !keepChatsArchivedRef.current) {
             nextArchivedBy = nextArchivedBy.filter(
               (entry) => String(typeof entry === 'object' ? entry._id : entry) !== currentUserId
             );
@@ -241,21 +264,26 @@ const Chat = () => {
     };
 
     const handleGroupCreatedSocket = (newGroup) => {
+      if (!newGroup) return;
       setConversations((prev) => deduplicateConversations([newGroup, ...prev]));
     };
 
     const handleGroupUpdatedSocket = (updatedGroup) => {
+      if (!updatedGroup) return;
       setConversations((prev) =>
-        prev.map((c) => (c._id === updatedGroup._id ? updatedGroup : c))
+        prev.map((c) => (String(c._id) === String(updatedGroup._id) ? updatedGroup : c))
       );
       setActiveConversation((prev) =>
-        prev?._id === updatedGroup._id ? updatedGroup : prev
+        prev && String(prev._id) === String(updatedGroup._id) ? updatedGroup : prev
       );
     };
 
     const handleGroupRemovedSocket = ({ groupId }) => {
-      setConversations((prev) => prev.filter((c) => c._id !== groupId));
-      setActiveConversation((prev) => (prev?._id === groupId ? null : prev));
+      const targetGroupId = String(groupId || '');
+      setConversations((prev) => prev.filter((c) => String(c._id) !== targetGroupId));
+      setActiveConversation((prev) =>
+        prev && String(prev._id) === targetGroupId ? null : prev
+      );
     };
 
     socket.on('call:incoming', handleIncomingCall);
@@ -271,15 +299,7 @@ const Chat = () => {
       socket.off('group:updated', handleGroupUpdatedSocket);
       socket.off('group:removed', handleGroupRemovedSocket);
     };
-  }, [
-    socket,
-    currentUserId,
-    blockedUsers,
-    conversations,
-    activeConversation?._id,
-    keepChatsArchived,
-    refreshConversationsFromServer,
-  ]);
+  }, [socket, currentUserId, refreshConversationsFromServer]);
 
   const handleSendSyncRequest = async (targetUser) => {
     const targetId = String(targetUser?._id || targetUser?.id || targetUser || '');
@@ -336,7 +356,7 @@ const Chat = () => {
     if (conv?._id && currentUserId) {
       setConversations((prev) =>
         prev.map((c) =>
-          c._id === conv._id
+          String(c._id) === String(conv._id)
             ? {
                 ...c,
                 unreadCounts: {
@@ -360,10 +380,10 @@ const Chat = () => {
 
   const handleConversationUpdated = (updatedConv) => {
     setConversations((prev) =>
-      prev.map((c) => (c._id === updatedConv._id ? updatedConv : c))
+      prev.map((c) => (String(c._id) === String(updatedConv._id) ? updatedConv : c))
     );
     setActiveConversation((prev) =>
-      prev?._id === updatedConv._id ? updatedConv : prev
+      prev && String(prev._id) === String(updatedConv._id) ? updatedConv : prev
     );
   };
 
@@ -371,7 +391,7 @@ const Chat = () => {
     setConversations((prev) =>
       deduplicateConversations(
         prev.map((c) =>
-          c._id === conversationId
+          String(c._id) === String(conversationId)
             ? { ...c, lastMessage: latestMessage, updatedAt: latestMessage.createdAt }
             : c
         )
@@ -381,10 +401,10 @@ const Chat = () => {
 
   // Instant optimistic archive / unarchive update with server rollback on failure
   const handleToggleArchive = async (conversationId) => {
-    const previousSnapshot = conversations;
+    const previousSnapshot = conversationsRef.current;
 
     const toggleConvLocally = (conv) => {
-      if (conv._id !== conversationId) return conv;
+      if (String(conv._id) !== String(conversationId)) return conv;
       const existing = (conv.archivedBy || []).map((entry) =>
         String(typeof entry === 'object' ? entry._id : entry)
       );
@@ -395,10 +415,10 @@ const Chat = () => {
       return { ...conv, archivedBy: nextArchived };
     };
 
-    const nextConversations = conversations.map(toggleConvLocally);
+    const nextConversations = previousSnapshot.map(toggleConvLocally);
     setConversations(nextConversations);
 
-    if (activeConversation?._id === conversationId) {
+    if (activeConversation && String(activeConversation._id) === String(conversationId)) {
       setActiveConversation((prev) => (prev ? toggleConvLocally(prev) : null));
     }
 
@@ -451,7 +471,10 @@ const Chat = () => {
 
     setCallState({
       isIncoming: false,
-      targetUser: partner,
+      targetUser: {
+        ...partner,
+        _id: String(partner._id || partner.id),
+      },
       callType,
     });
   };
