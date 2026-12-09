@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
+
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const chatRoutes = require('./routes/chatRoutes');
@@ -14,6 +15,9 @@ const reviewRoutes = require('./routes/reviewRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 
 const app = express();
+
+// Trust the first reverse proxy (Render) so client IPs and secure cookies are handled correctly
+app.set('trust proxy', 1);
 
 // Hide Express header fingerprint and add baseline HTTP security headers
 app.disable('x-powered-by');
@@ -39,7 +43,6 @@ app.use(
     credentials: true,
   })
 );
-
 
 // Rate limit authentication and general API traffic
 const authLimiter = rateLimit({
