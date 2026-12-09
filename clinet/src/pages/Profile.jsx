@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Ban, Bell, Palette, Shield, Sparkles, User } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Ban, Bell, Palette, Shield, Sparkles, User, UserPlus } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
 import { useSocket } from '../hooks/useSocket';
@@ -14,6 +14,7 @@ import Button from '../components/common/Button';
 import '../styles/profile.css';
 
 const Profile = () => {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'account';
 
@@ -96,6 +97,7 @@ const Profile = () => {
     }
   };
 
+  // Redirect to /chat only on accept; stay on current page when declined
   const handleRespondSyncRequest = async (requestId, action) => {
     if (!requestId || respondingSyncId) return;
     setRespondingSyncId(requestId);
@@ -105,6 +107,10 @@ const Profile = () => {
         setIncomingSyncRequests((prev) =>
           prev.filter((item) => String(item._id) !== String(requestId))
         );
+        if (action === 'accept') {
+          navigate('/chat');
+          return;
+        }
         await loadIncomingSyncRequests();
       }
     } catch (error) {
@@ -161,6 +167,14 @@ const Profile = () => {
                 onClick={() => setSearchParams({ tab: 'notifications' })}
               >
                 <Bell size={18} /> Notifications ({totalNotificationBadgeCount})
+              </button>
+
+              <button
+                type="button"
+                className={`synq-workspace-nav-btn ${activeTab === 'requests' ? 'active' : ''}`}
+                onClick={() => setSearchParams({ tab: 'requests' })}
+              >
+                <UserPlus size={18} /> New Requests ({incomingSyncRequests.length})
               </button>
             </div>
 
@@ -236,13 +250,32 @@ const Profile = () => {
                 </div>
               )}
 
+              {activeTab === 'requests' && (
+                <div>
+                  <div className="synq-notif-header-row">
+                    <div>
+                      <h2 className="synq-notif-panel-title">New Requests</h2>
+                      <p className="synq-notif-panel-sub">
+                        Incoming "Sync with me" requests. Accept to open Chats, or decline to stay here.
+                      </p>
+                    </div>
+                  </div>
+
+                  <NotificationPanel
+                    incomingRequests={incomingSyncRequests}
+                    onRespondRequest={handleRespondSyncRequest}
+                    respondingId={respondingSyncId}
+                  />
+                </div>
+              )}
+
               {activeTab === 'notifications' && (
                 <div>
                   <div className="synq-notif-header-row">
                     <div>
                       <h2 className="synq-notif-panel-title">Notification Center</h2>
                       <p className="synq-notif-panel-sub">
-                        Manage incoming "Sync with me" requests and real-time alerts.
+                        Incoming "Sync with me" requests and real-time alerts.
                       </p>
                     </div>
                     {notifications.length > 0 && (
