@@ -40,6 +40,7 @@ app.use(
   })
 );
 
+
 // Rate limit authentication and general API traffic
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
