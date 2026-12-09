@@ -13,6 +13,7 @@ const timeCapsuleRoutes = require('./routes/timeCapsuleRoutes');
 const groupRoutes = require('./routes/groupRoutes');
 const reviewRoutes = require('./routes/reviewRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const syncRequestRoutes = require('./routes/syncRequestRoutes');
 
 const app = express();
 
@@ -85,7 +86,7 @@ app.use('/api/time-capsules', timeCapsuleRoutes);
 app.use('/api/groups', groupRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/admin', adminRoutes);
-
+app.use('/api/sync-requests', syncRequestRoutes);
 // Centralized error handling middlewares
 app.use(notFound);
 app.use(errorHandler);

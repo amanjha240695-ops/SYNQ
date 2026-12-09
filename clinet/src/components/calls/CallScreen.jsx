@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
+import { Lock, Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from 'lucide-react';
 import { useSocket } from '../../hooks/useSocket';
 import { chatService } from '../../services/chatService';
 import { ICE_SERVERS, MESSAGE_TYPES } from '../../utils/constants';
@@ -15,8 +15,15 @@ const formatDuration = (totalSeconds) => {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 };
 
-const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
+const CallSession = ({
+  callState,
+  onCloseCall,
+  onCallLogged,
+  isSyncAccepted = true,
+  syncStatus = 'accepted',
+}) => {
   const { socket } = useSocket();
+  const isCallLocked = !callState?.isGroup && !isSyncAccepted;
 
   const [hasAccepted, setHasAccepted] = useState(!callState?.isIncoming);
   const [isConnected, setIsConnected] = useState(false);
@@ -49,17 +56,17 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
 
   // Live call duration counter once connected
   useEffect(() => {
-    if (!isConnected) return;
+    if (!isConnected || isCallLocked) return;
     const interval = setInterval(() => {
       setCallSeconds((prev) => prev + 1);
     }, 1000);
     return () => clearInterval(interval);
-  }, [isConnected]);
+  }, [isConnected, isCallLocked]);
 
   // Persist a permanent call history card inside the conversation
   const recordCallHistory = useCallback(
     async (finalStatus) => {
-      if (!callState || callState.isIncoming || hasLoggedRef.current) return;
+      if (!callState || callState.isIncoming || hasLoggedRef.current || isCallLocked) return;
       hasLoggedRef.current = true;
 
       try {
@@ -96,7 +103,7 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
         console.error('Failed to record call log in chat:', err);
       }
     },
-    [callState, onCallLogged]
+    [callState, onCallLogged, isCallLocked]
   );
 
   const cleanupMedia = useCallback(() => {
@@ -119,17 +126,18 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
 
   // Enforce 45-second ringing timeout if the call is not answered
   useEffect(() => {
-    if (!callState || isConnected) return;
+    if (!callState || isConnected || isCallLocked) return;
 
     const ringTimer = setTimeout(() => {
       handleRingTimeout();
     }, RING_TIMEOUT_MS);
 
     return () => clearTimeout(ringTimer);
-  }, [callState, isConnected]);
+  }, [callState, isConnected, isCallLocked]);
 
   // Play custom ringtone while incoming call is ringing
   useEffect(() => {
+    if (isCallLocked) return;
     if (callState?.isIncoming && !hasAccepted) {
       startIncomingRingtone();
     } else {
@@ -139,7 +147,7 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
     return () => {
       stopIncomingRingtone();
     };
-  }, [callState, hasAccepted]);
+  }, [callState, hasAccepted, isCallLocked]);
 
   const onDeclinedEvent = useEffectEvent(() => {
     setStatusText('Call Declined');
@@ -162,7 +170,7 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
   });
 
   useEffect(() => {
-    if (!callState || !socket) return;
+    if (!callState || !socket || isCallLocked) return;
 
     const handleDeclined = () => onDeclinedEvent();
     const handleBlocked = (payload) => onBlockedEvent(payload);
@@ -188,10 +196,10 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
       socket.off('call:ended', handleEnded);
       socket.off('call:ice-candidate', handleCandidate);
     };
-  }, [callState, socket]);
+  }, [callState, socket, isCallLocked]);
 
   useEffect(() => {
-    if (!callState || !socket || !hasAccepted) return;
+    if (!callState || !socket || !hasAccepted || isCallLocked) return;
 
     let isCancelled = false;
 
@@ -292,7 +300,30 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
       socket.off('call:accepted', handleAccepted);
       cleanupMedia();
     };
-  }, [callState, socket, hasAccepted, cleanupMedia]);
+  }, [callState, socket, hasAccepted, cleanupMedia, isCallLocked]);
+
+  if (isCallLocked) {
+    return (
+      <div className="synq-modal-backdrop synq-call-backdrop">
+        <div className="synq-modal-card synq-call-card">
+          <Lock size={32} />
+          <h3 className="synq-call-name">Calls Locked</h3>
+          <p className="synq-call-status">
+            {syncStatus === 'declined'
+              ? 'Sync request was declined. Calling remains locked.'
+              : 'Send a "Sync with me" request and get it accepted to place calls.'}
+          </p>
+          <button
+            type="button"
+            className="synq-send-btn synq-call-btn-md synq-call-btn-danger"
+            onClick={onCloseCall}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const handleReceiveCall = () => {
     stopIncomingRingtone();
@@ -430,7 +461,13 @@ const CallSession = ({ callState, onCloseCall, onCallLogged }) => {
   );
 };
 
-const CallScreen = ({ callState, onCloseCall, onCallLogged }) => {
+const CallScreen = ({
+  callState,
+  onCloseCall,
+  onCallLogged,
+  isSyncAccepted = true,
+  syncStatus = 'accepted',
+}) => {
   if (!callState) return null;
 
   const sessionKey = `${callState.targetUser?._id || 'unknown'}-${callState.callType || 'audio'}-${callState.isIncoming ? 'in' : 'out'}`;
@@ -441,6 +478,8 @@ const CallScreen = ({ callState, onCloseCall, onCallLogged }) => {
       callState={callState}
       onCloseCall={onCloseCall}
       onCallLogged={onCallLogged}
+      isSyncAccepted={isSyncAccepted}
+      syncStatus={syncStatus}
     />
   );
 };

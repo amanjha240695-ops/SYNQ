@@ -6,6 +6,7 @@ const sendResponse = require('../utils/apiResponse');
 const { MESSAGE_TYPES } = require('../constants/messageTypes');
 const { validateMessageInput } = require('../validators/messageValidator');
 const { deleteFromCloudinary } = require('../services/cloudinaryService');
+const { checkCanInteract } = require('./syncRequestController');
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_MESSAGE_LIMIT = 100;
@@ -137,14 +138,20 @@ const sendMessage = async (req, res, next) => {
 
     const senderIdStr = req.user._id.toString();
 
-    if (!conversation.isGroup && receiverId) {
-      if (!mongoose.isValidObjectId(receiverId)) {
+    const resolvedReceiverId =
+      !conversation.isGroup &&
+      (receiverId ||
+        conversation.participants?.find((id) => id.toString() !== senderIdStr)?.toString() ||
+        null);
+
+    if (!conversation.isGroup && resolvedReceiverId) {
+      if (!mongoose.isValidObjectId(resolvedReceiverId)) {
         res.status(400);
         return next(new Error('Invalid receiverId'));
       }
 
       const receiverIsMember = (conversation.participants || []).some(
-        (id) => id.toString() === receiverId.toString()
+        (id) => id.toString() === resolvedReceiverId.toString()
       );
       if (!receiverIsMember) {
         res.status(403);
@@ -153,15 +160,52 @@ const sendMessage = async (req, res, next) => {
 
       const [senderDoc, receiverDoc] = await Promise.all([
         User.findById(req.user._id).select('blockedUsers'),
-        User.findById(receiverId).select('blockedUsers blockHistory'),
+        User.findById(resolvedReceiverId).select('blockedUsers blockHistory'),
       ]);
 
       const senderBlockedReceiver = (senderDoc?.blockedUsers || []).some(
-        (id) => id.toString() === receiverId.toString()
+        (id) => id.toString() === resolvedReceiverId.toString()
       );
       if (senderBlockedReceiver) {
         res.status(403);
         return next(new Error('Unblock this contact first to send messages.'));
+      }
+
+      // Enforce Sync permission for direct chats
+      const syncCheck = await checkCanInteract(senderIdStr, resolvedReceiverId);
+      if (!syncCheck.allowed) {
+        // If declined, do not deliver or display the message to the recipient
+        if (syncCheck.status === 'declined') {
+          const declinedSilentMessage = {
+            _id: `declined_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            conversationId,
+            sender: {
+              _id: req.user._id,
+              name: req.user.name,
+              username: req.user.username,
+              avatar: req.user.avatar,
+            },
+            receiver: resolvedReceiverId,
+            type,
+            content,
+            mediaUrl,
+            mediaPublicId,
+            fileName,
+            fileSize,
+            clientTempId,
+            status: 'sent',
+            createdAt: createdAt || new Date().toISOString(),
+          };
+
+          return sendResponse(res, 201, true, 'Message sent', {
+            message: declinedSilentMessage,
+          });
+        }
+
+        res.status(403);
+        return next(
+          new Error('Sync request must be accepted before sending messages.')
+        );
       }
 
       // Silently drop messages (and queued offline messages) sent during a block window
@@ -182,7 +226,7 @@ const sendMessage = async (req, res, next) => {
             username: req.user.username,
             avatar: req.user.avatar,
           },
-          receiver: receiverId,
+          receiver: resolvedReceiverId,
           type,
           content,
           mediaUrl,
@@ -230,7 +274,7 @@ const sendMessage = async (req, res, next) => {
     const message = await Message.create({
       conversationId,
       sender: req.user._id,
-      receiver: conversation.isGroup ? null : receiverId,
+      receiver: conversation.isGroup ? null : resolvedReceiverId,
       type,
       content: typeof content === 'string' ? content.trim() : '',
       mediaUrl,

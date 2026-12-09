@@ -2,9 +2,11 @@ const mongoose = require('mongoose');
 const Conversation = require('../models/Conversation');
 const User = require('../models/User');
 const sendResponse = require('../utils/apiResponse');
+const { checkCanInteract } = require('./syncRequestController');
 
 /**
- * Create or retrieve a 1-to-1 conversation with another user.
+ * Create or retrieve a 1-to-1 conversation with another user after verifying
+ * that their Sync request has been accepted.
  * Route: POST /api/chats
  * Access: Private
  */
@@ -31,6 +33,19 @@ const accessOrCreateConversation = async (req, res, next) => {
     if (!targetUser) {
       res.status(404);
       return next(new Error('Target user not found'));
+    }
+
+    // Enforce Sync acceptance before allowing a 1-to-1 conversation
+    const permission = await checkCanInteract(req.user._id, userId);
+    if (!permission.allowed) {
+      res.status(403);
+      return next(
+        new Error(
+          permission.status === 'declined'
+            ? 'Sync request was declined. Chat remains locked.'
+            : 'Send a "Sync with me" request first. Chat unlocks only after it is accepted.'
+        )
+      );
     }
 
     let conversation = await Conversation.findOne({

@@ -69,6 +69,8 @@ const detectConversationMood = (messages = []) => {
 const ChatWindow = ({
   conversation,
   blockedUsers = [],
+  isSyncAccepted = true,
+  syncStatus = 'accepted',
   onToggleArchive,
   onToggleBlock,
   onBackMobile,
@@ -116,6 +118,11 @@ const ChatWindow = ({
   const [newMessagesWhileAwayCount, setNewMessagesWhileAwayCount] = useState(0);
 
   const isGroup = Boolean(conversation?.isGroup);
+  const isSyncLocked = !isGroup && !isSyncAccepted;
+  const syncLockMessage =
+    syncStatus === 'declined'
+      ? 'Sync request was declined. Messaging and calling remain locked.'
+      : 'Send a "Sync with me" request and wait for acceptance to unlock chat and calls.';
 
   const partner = useMemo(() => {
     if (isGroup) return null;
@@ -479,7 +486,7 @@ const ChatWindow = ({
     fileName = '',
     fileSize = 0,
   }) => {
-    if (!conversationId || (!isGroup && !partner?._id) || isBlocked) return;
+    if (!conversationId || (!isGroup && !partner?._id) || isBlocked || isSyncLocked) return;
 
     playMessageSendSound();
     isUserNearBottomRef.current = true;
@@ -548,7 +555,7 @@ const ChatWindow = ({
   }, []);
 
   const handleConfirmMediaUpload = async (caption) => {
-    if (!pendingMedia || !conversationId || (!isGroup && !partner?._id) || isBlocked) return;
+    if (!pendingMedia || !conversationId || (!isGroup && !partner?._id) || isBlocked || isSyncLocked) return;
 
     const fileToUpload = pendingMedia.file;
     const mediaType = pendingMedia.type;
@@ -638,12 +645,20 @@ const ChatWindow = ({
   };
 
   const handleTypingChange = (isTyping) => {
-    if (!socket?.connected || !conversationId || isBlocked) return;
+    if (!socket?.connected || !conversationId || isBlocked || isSyncLocked) return;
     socket.emit(isTyping ? 'typing:start' : 'typing:stop', {
       conversationId,
       receiverId: isGroup ? null : partner?._id,
     });
   };
+
+  const handleGuardedStartCall = useCallback(
+    (callType) => {
+      if (isSyncLocked) return;
+      onStartCall?.(callType);
+    },
+    [isSyncLocked, onStartCall]
+  );
 
   if (!conversation) {
     return (
@@ -684,7 +699,7 @@ const ChatWindow = ({
         onToggleArchive={() => onToggleArchive?.(conversationId)}
         onToggleBlock={() => partner && onToggleBlock?.(partner._id)}
         onBackMobile={onBackMobile}
-        onStartCall={onStartCall}
+        onStartCall={handleGuardedStartCall}
         onOpenCreateGroup={() => setShowCreateGroup(true)}
         onOpenMediaLinksDocs={() => setShowMediaLinksDocs(true)}
         onOpenGroupInfo={() => setShowGroupInfo(true)}
@@ -753,7 +768,7 @@ const ChatWindow = ({
                   key={item.key}
                   message={item.data}
                   isGroup={isGroup}
-                  onCallBack={!isGroup ? onStartCall : undefined}
+                  onCallBack={!isGroup && !isSyncLocked ? onStartCall : undefined}
                   onCancelUpload={handleCancelMediaUpload}
                 />
               );
@@ -791,7 +806,7 @@ const ChatWindow = ({
         </div>
       ) : (
         <>
-          {showStickers && (
+          {showStickers && !isSyncLocked && (
             <StickerPicker
               onClose={() => setShowStickers(false)}
               onSelectSticker={(stickerUrl) => {
@@ -802,6 +817,8 @@ const ChatWindow = ({
           )}
 
           <MessageInput
+            isSyncLocked={isSyncLocked}
+            syncLockMessage={syncLockMessage}
             onSendText={(txt) => dispatchMessage({ type: MESSAGE_TYPES.TEXT, content: txt })}
             onSelectMediaFile={(file, type) => {
               setMediaError('');
@@ -817,7 +834,7 @@ const ChatWindow = ({
         </>
       )}
 
-      {pendingMedia && (
+      {pendingMedia && !isSyncLocked && (
         <MediaPreview
           file={pendingMedia.file}
           type={pendingMedia.type}
@@ -832,7 +849,7 @@ const ChatWindow = ({
         />
       )}
 
-      {showCapsuleForm && (
+      {showCapsuleForm && !isSyncLocked && (
         <TimeCapsuleForm
           conversationId={conversationId}
           receiverId={isGroup ? null : partner?._id}

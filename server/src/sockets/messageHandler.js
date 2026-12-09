@@ -3,6 +3,7 @@ const Message = require('../models/Message');
 const Conversation = require('../models/Conversation');
 const User = require('../models/User');
 const { validateMessageInput } = require('../validators/messageValidator');
+const { checkCanInteract } = require('../controllers/syncRequestController');
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -83,31 +84,72 @@ const registerMessageHandlers = (io, socket) => {
         return;
       }
 
-      const receiverIsMember = (conversation.participants || []).some(
-        (id) => id.toString() === receiverId.toString()
-      );
-      if (!receiverIsMember) {
-        if (typeof callback === 'function') {
-          callback({ success: false, message: 'Receiver is not a conversation participant' });
+      const resolvedReceiverId =
+        receiverId ||
+        conversation.participants?.find((id) => id.toString() !== currentUserId)?.toString() ||
+        null;
+
+      if (!conversation.isGroup && resolvedReceiverId) {
+        const receiverIsMember = (conversation.participants || []).some(
+          (id) => id.toString() === resolvedReceiverId.toString()
+        );
+        if (!receiverIsMember) {
+          if (typeof callback === 'function') {
+            callback({ success: false, message: 'Receiver is not a conversation participant' });
+          }
+          return;
         }
-        return;
-      }
 
-      // Enforce block check at backend socket level
-      const [senderDoc, receiverDoc] = await Promise.all([
-        User.findById(currentUserId).select('blockedUsers'),
-        User.findById(receiverId).select('blockedUsers'),
-      ]);
+        // Enforce block check at backend socket level
+        const [senderDoc, receiverDoc] = await Promise.all([
+          User.findById(currentUserId).select('blockedUsers'),
+          User.findById(resolvedReceiverId).select('blockedUsers'),
+        ]);
 
-      const isBlocked =
-        (senderDoc?.blockedUsers || []).some((id) => id.toString() === receiverId) ||
-        (receiverDoc?.blockedUsers || []).some((id) => id.toString() === currentUserId);
+        const isBlocked =
+          (senderDoc?.blockedUsers || []).some((id) => id.toString() === resolvedReceiverId) ||
+          (receiverDoc?.blockedUsers || []).some((id) => id.toString() === currentUserId);
 
-      if (isBlocked) {
-        if (typeof callback === 'function') {
-          callback({ success: false, message: 'Message blocked due to privacy settings.' });
+        if (isBlocked) {
+          if (typeof callback === 'function') {
+            callback({ success: false, message: 'Message blocked due to privacy settings.' });
+          }
+          return;
         }
-        return;
+
+        // Enforce Sync permission for direct chats
+        const syncCheck = await checkCanInteract(currentUserId, resolvedReceiverId);
+        if (!syncCheck.allowed) {
+          // If declined, do not emit message or notification to the recipient
+          if (syncCheck.status === 'declined') {
+            const declinedPayload = {
+              _id: `declined_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              conversationId,
+              sender: { _id: currentUserId },
+              receiver: resolvedReceiverId,
+              type,
+              content: typeof content === 'string' ? content.trim() : '',
+              mediaUrl,
+              mediaPublicId,
+              clientTempId,
+              status: 'sent',
+              createdAt: new Date().toISOString(),
+            };
+            io.to(currentUserId).emit('message:receive', declinedPayload);
+            if (typeof callback === 'function') {
+              callback({ success: true, message: declinedPayload });
+            }
+            return;
+          }
+
+          if (typeof callback === 'function') {
+            callback({
+              success: false,
+              message: 'Sync request must be accepted before sending messages.',
+            });
+          }
+          return;
+        }
       }
 
       const mediaExpiresAt = ['image', 'video'].includes(type)
@@ -117,7 +159,7 @@ const registerMessageHandlers = (io, socket) => {
       const newMessage = await Message.create({
         conversationId,
         sender: currentUserId,
-        receiver: receiverId,
+        receiver: conversation.isGroup ? null : resolvedReceiverId,
         type,
         content: typeof content === 'string' ? content.trim() : '',
         mediaUrl,
@@ -127,8 +169,10 @@ const registerMessageHandlers = (io, socket) => {
         status: 'delivered',
       });
 
-      const currentUnread = conversation.unreadCounts.get(receiverId) || 0;
-      conversation.unreadCounts.set(receiverId, currentUnread + 1);
+      if (!conversation.isGroup && resolvedReceiverId) {
+        const currentUnread = conversation.unreadCounts.get(resolvedReceiverId) || 0;
+        conversation.unreadCounts.set(resolvedReceiverId, currentUnread + 1);
+      }
       conversation.lastMessage = newMessage._id;
       await conversation.save();
 
@@ -137,14 +181,16 @@ const registerMessageHandlers = (io, socket) => {
         .populate('receiver', 'name username avatar');
 
       io.to(`chat:${conversationId}`).emit('message:receive', populatedMessage);
-      io.to(receiverId).emit('message:receive', populatedMessage);
-      io.to(receiverId).emit('notification:new', {
-        type: 'message',
-        conversationId,
-        title: populatedMessage.sender.name,
-        body: type === 'text' ? populatedMessage.content : `Sent a ${type}`,
-        createdAt: populatedMessage.createdAt,
-      });
+      if (resolvedReceiverId) {
+        io.to(resolvedReceiverId).emit('message:receive', populatedMessage);
+        io.to(resolvedReceiverId).emit('notification:new', {
+          type: 'message',
+          conversationId,
+          title: populatedMessage.sender.name,
+          body: type === 'text' ? populatedMessage.content : `Sent a ${type}`,
+          createdAt: populatedMessage.createdAt,
+        });
+      }
 
       if (typeof callback === 'function') {
         callback({ success: true, message: populatedMessage });

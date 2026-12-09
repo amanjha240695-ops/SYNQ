@@ -1,33 +1,61 @@
-import { Bell } from 'lucide-react';
-import { useSocket } from '../../hooks/useSocket';
-import Modal from '../common/Modal';
-import Button from '../common/Button';
-import '../../styles/profile.css';
+import { Check, UserCheck, X } from 'lucide-react';
 
-const NotificationPanel = ({ isOpen, onClose }) => {
-  const { notifications, clearNotifications } = useSocket();
+const NotificationPanel = ({
+  incomingRequests = [],
+  onRespondRequest,
+  respondingId = null,
+}) => {
+  if (!incomingRequests.length) {
+    return (
+      <div className="synq-notification-empty">
+        No pending Sync requests right now.
+      </div>
+    );
+  }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Notifications">
-      {notifications.length === 0 ? (
-        <div className="synq-notif-modal-empty">
-          <Bell size={28} className="synq-empty-state-icon" />
-          <p className="synq-notif-modal-empty-text">No new notifications right now.</p>
-        </div>
-      ) : (
-        <div className="synq-notif-modal-list">
-          {notifications.map((item) => (
-            <div key={item.id} className="synq-notif-modal-card">
-              <div className="synq-notif-modal-title">{item.title}</div>
-              <div className="synq-notif-modal-body">{item.body}</div>
+    <div className="synq-notification-list">
+      {incomingRequests.map((reqItem) => {
+        const reqId = reqItem._id;
+        const sender = reqItem.sender || {};
+        const isBusy = respondingId === reqId;
+
+        return (
+          <div key={reqId} className="synq-notification-card">
+            <div className="synq-notification-info">
+              <UserCheck size={18} />
+              <div>
+                <div className="synq-notification-title">
+                  <strong>{sender.name || 'User'}</strong> (@{sender.username || 'user'}) wants to sync with you
+                </div>
+                <div className="synq-notification-sub">
+                  Accept to unlock chat and calls, or decline to keep them locked.
+                </div>
+              </div>
             </div>
-          ))}
-          <Button variant="secondary" onClick={clearNotifications}>
-            Clear All
-          </Button>
-        </div>
-      )}
-    </Modal>
+
+            <div className="synq-notification-actions">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onRespondRequest?.(reqId, 'accept')}
+                className="synq-btn-accept"
+              >
+                <Check size={14} /> Accept
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => onRespondRequest?.(reqId, 'decline')}
+                className="synq-btn-decline"
+              >
+                <X size={14} /> Decline
+              </button>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 };
 

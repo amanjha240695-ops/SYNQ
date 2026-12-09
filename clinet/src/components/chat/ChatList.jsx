@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Archive, ArrowLeft, Search, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Archive, ArrowLeft, Search, UserPlus, Users, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
 import { chatService } from '../../services/chatService';
@@ -13,6 +13,8 @@ const ChatList = ({
   activeConversation,
   onSelectConversation,
   onConversationCreated,
+  onSendSyncRequest,
+  syncStatusMap = {},
   viewingArchived = false,
   setViewingArchived,
   keepChatsArchived = true,
@@ -23,17 +25,27 @@ const ChatList = ({
   const currentUserId = String(user?._id || user?.id || '');
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchState, setSearchState] = useState({ query: '', results: [], loading: false });
-  const [suggestedUsers, setSuggestedUsers] = useState([]);
+  const [searchState, setSearchState] = useState({
+    query: '',
+    results: [],
+    loading: false,
+    error: '',
+  });
   const [startingUserId, setStartingUserId] = useState(null);
+  const [sendingSyncUserId, setSendingSyncUserId] = useState(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const latestSearchSeq = useRef(0);
 
   const cleanedSearchQuery = searchQuery.trim().replace(/^@+/, '');
-  const isSearchActive = Boolean(cleanedSearchQuery && isBrowserOnline);
+  const isSearchActive = Boolean(cleanedSearchQuery);
   const searchResults =
     isSearchActive && searchState.query === cleanedSearchQuery ? searchState.results : [];
   const searching =
-    isSearchActive && (searchState.query !== cleanedSearchQuery || searchState.loading);
+    isSearchActive &&
+    isBrowserOnline &&
+    (searchState.query !== cleanedSearchQuery || searchState.loading);
+  const searchError =
+    isSearchActive && searchState.query === cleanedSearchQuery ? searchState.error : '';
 
   // Separate active chats from archived chats and track existing 1-on-1 partner IDs
   const { activeChats, archivedChats, existingPartnerIds } = useMemo(() => {
@@ -46,7 +58,9 @@ const ChatList = ({
         const partner = conv.participants?.find(
           (p) => String(typeof p === 'object' ? p._id || p.id : p) !== currentUserId
         );
-        const pId = String(typeof partner === 'object' ? partner?._id || partner?.id || '' : partner || '');
+        const pId = String(
+          typeof partner === 'object' ? partner?._id || partner?.id || '' : partner || ''
+        );
         if (pId) partnerIds.add(pId);
       }
 
@@ -63,73 +77,78 @@ const ChatList = ({
     return { activeChats: active, archivedChats: archived, existingPartnerIds: partnerIds };
   }, [conversations, currentUserId]);
 
-  // Filter out users who already have an existing conversation so nobody appears twice
-  const filteredSuggestedUsers = useMemo(() => {
-    return suggestedUsers.filter((person) => {
-      const pId = String(person._id || person.id || '');
-      return pId && pId !== currentUserId && !existingPartnerIds.has(pId);
-    });
-  }, [suggestedUsers, currentUserId, existingPartnerIds]);
-
   useEffect(() => {
-    if (!isBrowserOnline) return;
-    chatService
-      .searchUsers('')
-      .then((res) => {
-        if (res?.success) {
-          setSuggestedUsers(res.data?.users || res.users || []);
-        }
-      })
-      .catch(() => {});
-  }, [isBrowserOnline]);
-
-  useEffect(() => {
-    if (!cleanedSearchQuery || !isBrowserOnline) {
+    if (!cleanedSearchQuery) {
+      latestSearchSeq.current += 1;
+      setSearchState({ query: '', results: [], loading: false, error: '' });
       return;
     }
 
-    let active = true;
-    const timer = setTimeout(async () => {
-      if (active) {
-        setSearchState((prev) => ({
-          query: cleanedSearchQuery,
-          results: prev.query === cleanedSearchQuery ? prev.results : [],
-          loading: true,
-        }));
-      }
+    if (!isBrowserOnline) {
+      setSearchState({
+        query: cleanedSearchQuery,
+        results: [],
+        loading: false,
+        error: 'You are offline. Reconnect to search Synq users.',
+      });
+      return;
+    }
 
+    const requestSeq = ++latestSearchSeq.current;
+    setSearchState((prev) => ({
+      query: cleanedSearchQuery,
+      results: prev.query === cleanedSearchQuery ? prev.results : [],
+      loading: true,
+      error: '',
+    }));
+
+    const timer = setTimeout(async () => {
       try {
         const res = await chatService.searchUsers(cleanedSearchQuery);
-        if (active && res?.success) {
+        if (requestSeq !== latestSearchSeq.current) return;
+
+        if (res?.success) {
+          const rawUsers = res.data?.users || res.users || [];
+          const filteredUsers = rawUsers.filter(
+            (person) => String(person._id || person.id || '') !== currentUserId
+          );
           setSearchState({
             query: cleanedSearchQuery,
-            results: res.data?.users || res.users || [],
+            results: filteredUsers,
             loading: false,
+            error: '',
           });
-        }
-      } catch (error) {
-        console.error('User search failed:', error);
-        if (active) {
+        } else {
           setSearchState({
             query: cleanedSearchQuery,
             results: [],
             loading: false,
+            error: res?.message || 'Search failed. Please try again.',
           });
         }
+      } catch (error) {
+        if (requestSeq !== latestSearchSeq.current) return;
+        console.error('User search failed:', error);
+        setSearchState({
+          query: cleanedSearchQuery,
+          results: [],
+          loading: false,
+          error:
+            error?.response?.data?.message ||
+            'Could not search users right now. Please check your connection.',
+        });
       }
-    }, 280);
+    }, 180);
 
     return () => {
-      active = false;
       clearTimeout(timer);
     };
-  }, [cleanedSearchQuery, isBrowserOnline]);
+  }, [cleanedSearchQuery, isBrowserOnline, currentUserId]);
 
-  const handleStartChatWithUser = async (targetUser) => {
+  const handleOpenExistingOrApprovedChat = async (targetUser) => {
     const targetId = String(targetUser?._id || targetUser?.id || '');
     if (!targetId || startingUserId) return;
 
-    // If a conversation already exists in state, open it immediately
     const existingConv = conversations.find(
       (c) =>
         !c.isGroup &&
@@ -139,7 +158,7 @@ const ChatList = ({
     );
     if (existingConv) {
       setSearchQuery('');
-      setSearchState({ query: '', results: [], loading: false });
+      setSearchState({ query: '', results: [], loading: false, error: '' });
       onSelectConversation?.(existingConv);
       return;
     }
@@ -154,7 +173,6 @@ const ChatList = ({
         (res?._id ? res : null);
 
       if (createdConv && createdConv._id) {
-        // Ensure participants array includes full targetUser object for immediate UI rendering
         const normalizedConv = {
           ...createdConv,
           participants:
@@ -165,16 +183,28 @@ const ChatList = ({
         };
 
         setSearchQuery('');
-        setSearchState({ query: '', results: [], loading: false });
+        setSearchState({ query: '', results: [], loading: false, error: '' });
         onConversationCreated?.(normalizedConv);
         onSelectConversation?.(normalizedConv);
-      } else {
-        console.error('Unexpected conversation payload:', res);
       }
     } catch (error) {
-      console.error('Could not start conversation:', error);
+      console.error('Could not open conversation:', error);
     } finally {
       setStartingUserId(null);
+    }
+  };
+
+  const handleSyncWithMeClick = async (targetUser) => {
+    const targetId = String(targetUser?._id || targetUser?.id || '');
+    if (!targetId || sendingSyncUserId) return;
+
+    setSendingSyncUserId(targetId);
+    try {
+      if (onSendSyncRequest) {
+        await onSendSyncRequest(targetUser);
+      }
+    } finally {
+      setSendingSyncUserId(null);
     }
   };
 
@@ -227,11 +257,7 @@ const ChatList = ({
           <div className="synq-chat-top">
             <span className="synq-chat-name synq-chat-name-row">
               {displayName}
-              {isGroup && (
-                <span className="synq-group-badge">
-                  Group
-                </span>
-              )}
+              {isGroup && <span className="synq-group-badge">Group</span>}
             </span>
             <span className="synq-chat-time">
               {formatSidebarTime(conv.lastMessage?.createdAt || conv.updatedAt)}
@@ -240,9 +266,7 @@ const ChatList = ({
           <div className="synq-chat-bottom">
             <span className="synq-chat-preview">{previewText}</span>
             {unread > 0 && (
-              <span
-                className={`synq-unread-badge ${isInsideArchive ? 'archived' : ''}`}
-              >
+              <span className={`synq-unread-badge ${isInsideArchive ? 'archived' : ''}`}>
                 {unread}
               </span>
             )}
@@ -295,7 +319,7 @@ const ChatList = ({
               <Search size={16} className="synq-search-icon" />
               <input
                 type="text"
-                placeholder="Search by @username or name..."
+                placeholder="Search by @username, name, or email..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -340,24 +364,42 @@ const ChatList = ({
               archivedChats.map((conv) => renderConversationRow(conv, true))
             )}
           </>
-        ) : searchQuery.trim() ? (
+        ) : isSearchActive ? (
           <>
             <div className="synq-section-label">
-              {searching ? 'Searching Synq directory...' : `Search Results (${searchResults.length})`}
+              {searching
+                ? 'Searching Synq directory...'
+                : `Search Results (${searchResults.length})`}
             </div>
-            {searchResults.length === 0 && !searching ? (
+
+            {searchError ? (
+              <p className="synq-chatlist-search-empty">{searchError}</p>
+            ) : searchResults.length === 0 && !searching ? (
               <p className="synq-chatlist-search-empty">
-                No user found matching "{searchQuery}". Ask your friend to register on Synq first!
+                No user found matching "{cleanedSearchQuery}". Ask your friend to register on Synq first!
               </p>
             ) : (
               searchResults.map((person) => {
                 const pid = String(person._id || person.id || '');
+                const syncStatus =
+                  syncStatusMap[pid] || (existingPartnerIds.has(pid) ? 'accepted' : 'none');
+                const isAccepted = syncStatus === 'accepted';
+                const isPending = syncStatus === 'pending_sent';
+                const isDeclined = syncStatus === 'declined';
                 const isStarting = startingUserId === pid;
+                const isSendingSync = sendingSyncUserId === pid;
+
                 return (
                   <div
                     key={pid}
-                    className={`synq-chat-item clickable ${isStarting ? 'starting' : ''}`}
-                    onClick={() => handleStartChatWithUser(person)}
+                    className={`synq-chat-item ${isAccepted ? 'clickable' : ''} ${
+                      isStarting ? 'starting' : ''
+                    }`}
+                    onClick={() => {
+                      if (isAccepted) {
+                        handleOpenExistingOrApprovedChat(person);
+                      }
+                    }}
                   >
                     <ProfilePicture
                       src={person.avatar}
@@ -368,17 +410,42 @@ const ChatList = ({
                     <div className="synq-chat-meta">
                       <div className="synq-chat-name">{person.name}</div>
                       <div className="synq-chat-preview">@{person.username}</div>
+                      <div className="synq-chat-preview" style={{ fontSize: '11px', opacity: 0.7 }}>
+                        ID: {pid}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className="synq-start-chat-pill"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleStartChatWithUser(person);
-                      }}
-                    >
-                      {isStarting ? 'Opening...' : 'Chat'}
-                    </button>
+
+                    {isAccepted ? (
+                      <button
+                        type="button"
+                        className="synq-start-chat-pill"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenExistingOrApprovedChat(person);
+                        }}
+                      >
+                        {isStarting ? 'Opening...' : 'Chat'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="synq-start-chat-pill"
+                        disabled={isPending || isDeclined || isSendingSync}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSyncWithMeClick(person);
+                        }}
+                      >
+                        <UserPlus size={13} style={{ marginRight: '4px' }} />
+                        {isSendingSync
+                          ? 'Sending...'
+                          : isPending
+                          ? 'Requested'
+                          : isDeclined
+                          ? 'Declined'
+                          : 'Sync with me'}
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -386,7 +453,6 @@ const ChatList = ({
           </>
         ) : (
           <>
-            {/* Mobile-Only WhatsApp-Style Archived Row (Hidden when count === 0) */}
             {archivedChats.length > 0 && (
               <div
                 className="synq-chat-item synq-mobile-only-archive-banner"
@@ -398,9 +464,7 @@ const ChatList = ({
                 <div className="synq-chat-meta">
                   <div className="synq-chat-top synq-archive-banner-top">
                     <span className="synq-chat-name">Archived</span>
-                    <span className="synq-archive-banner-count">
-                      {archivedChats.length}
-                    </span>
+                    <span className="synq-archive-banner-count">{archivedChats.length}</span>
                   </div>
                 </div>
               </div>
@@ -413,49 +477,9 @@ const ChatList = ({
               </>
             )}
 
-            {filteredSuggestedUsers.length > 0 && (
-              <>
-                <div className={`synq-section-label ${activeChats.length > 0 ? 'spaced' : ''}`}>
-                  Discover People on Synq
-                </div>
-                {filteredSuggestedUsers.map((person) => {
-                  const pid = String(person._id || person.id || '');
-                  const isStarting = startingUserId === pid;
-                  return (
-                    <div
-                      key={pid}
-                      className={`synq-chat-item clickable ${isStarting ? 'starting' : ''}`}
-                      onClick={() => handleStartChatWithUser(person)}
-                    >
-                      <ProfilePicture
-                        src={person.avatar}
-                        name={person.name}
-                        size={44}
-                        isOnline={onlineUserIds.includes(pid)}
-                      />
-                      <div className="synq-chat-meta">
-                        <div className="synq-chat-name">{person.name}</div>
-                        <div className="synq-chat-preview">@{person.username}</div>
-                      </div>
-                      <button
-                        type="button"
-                        className="synq-start-chat-pill"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleStartChatWithUser(person);
-                        }}
-                      >
-                        {isStarting ? 'Opening...' : 'Message'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </>
-            )}
-
-            {activeChats.length === 0 && archivedChats.length === 0 && filteredSuggestedUsers.length === 0 && (
+            {activeChats.length === 0 && archivedChats.length === 0 && (
               <p className="synq-chatlist-empty-msg">
-                No other users registered yet. Create a second account in an Incognito window to test live chat!
+                Search for a user by @username, name, or email and send a "Sync with me" request to start chatting!
               </p>
             )}
           </>

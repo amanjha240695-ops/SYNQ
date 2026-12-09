@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import EmojiPicker from 'emoji-picker-react';
-import { Clock, Image, Paperclip, Send, Smile, Sticker, Video } from 'lucide-react';
+import { Clock, Image, Lock, Paperclip, Send, Smile, Sticker, Video } from 'lucide-react';
 import { useSocket } from '../../hooks/useSocket';
 import { useTheme } from '../../context/ThemeContext';
 import Modal from '../common/Modal';
@@ -13,6 +13,8 @@ const MessageInput = ({
   onOpenStickerPicker,
   onOpenTimeCapsule,
   onTypingChange,
+  isSyncLocked = false,
+  syncLockMessage = 'Send a "Sync with me" request and wait for acceptance to unlock chat.',
 }) => {
   const { isBrowserOnline } = useSocket();
   const { theme } = useTheme();
@@ -26,6 +28,7 @@ const MessageInput = ({
   const typingTimeoutRef = useRef(null);
 
   const handleTextChange = (e) => {
+    if (isSyncLocked) return;
     setText(e.target.value);
 
     if (onTypingChange) {
@@ -38,11 +41,13 @@ const MessageInput = ({
   };
 
   const handleEmojiClick = (emojiData) => {
+    if (isSyncLocked) return;
     setText((prev) => prev + emojiData.emoji);
   };
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (isSyncLocked) return;
     if (!text.trim()) return;
     onSendText(text.trim());
     setText('');
@@ -51,6 +56,7 @@ const MessageInput = ({
   };
 
   const handleMediaTrigger = (type) => {
+    if (isSyncLocked) return;
     if (!isBrowserOnline) {
       setOfflineMediaModal(true);
       return;
@@ -61,6 +67,7 @@ const MessageInput = ({
   };
 
   const handleFileChosen = (e, mediaType) => {
+    if (isSyncLocked) return;
     const file = e.target.files?.[0];
     if (file) {
       const resolvedType =
@@ -69,6 +76,17 @@ const MessageInput = ({
     }
     e.target.value = '';
   };
+
+  if (isSyncLocked) {
+    return (
+      <div className="synq-composer-wrap">
+        <div className="synq-sync-lock-bar">
+          <Lock size={16} />
+          <span>{syncLockMessage}</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="synq-composer-wrap">
