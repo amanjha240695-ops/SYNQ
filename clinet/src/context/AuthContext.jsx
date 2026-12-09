@@ -1,6 +1,6 @@
 import { createContext, useCallback, useEffect, useState } from 'react';
 import { authService } from '../services/authService';
-import api from '../services/api';
+import api, { setAuthToken } from '../services/api';
 import { calculateAge } from '../utils/formatDate';
 import Modal from '../components/common/Modal';
 import Button from '../components/common/Button';
@@ -27,6 +27,8 @@ export const AuthProvider = ({ children }) => {
     });
     localStorage.removeItem('synq_token');
     localStorage.removeItem('synq_user');
+    // Remove the saved Bearer token used by api.js
+    setAuthToken(null);
   }, []);
 
   // Verify httpOnly cookie session and load fresh user profile on initial mount
@@ -149,8 +151,7 @@ export const AuthProvider = ({ children }) => {
         title="Time for a Quick Rest"
       >
         <p style={{ color: 'var(--text-secondary)', marginBottom: '18px', fontSize: '0.94rem' }}>
-          You have been using Synq continuously for <strong>{hoursSpent} hour{hoursSpent > 1 ? 's' : ''}</strong>.
-          Taking a short break helps your eyes and mind stay fresh!
+          You have been using Synq continuously for <strong>{hoursSpent} hour{hoursSpent > 1 ? 's' : ''}</strong>. Taking a short break helps your eyes and mind stay fresh!
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button variant="primary" onClick={() => setShowBreakReminder(false)}>
