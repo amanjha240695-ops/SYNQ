@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useSocket } from '../hooks/useSocket';
 import { chatService } from '../services/chatService';
+import { syncService } from '../services/syncService';
 import api from '../services/api';
 import { getLocalConversations, saveConversationsToLocal } from '../database/stores/messagesStore';
 import { playMessageReceiveSound } from '../utils/soundEngine';
@@ -38,6 +39,10 @@ const Chat = () => {
   const [callState, setCallState] = useState(null);
   const [keepChatsArchivedOverride, setKeepChatsArchivedOverride] = useState(null);
 
+  const [incomingSyncRequests, setIncomingSyncRequests] = useState([]);
+  const [syncStatusMap, setSyncStatusMap] = useState({});
+  const [respondingSyncId, setRespondingSyncId] = useState(null);
+
   const viewingArchived = searchParams.get('view') === 'archived';
   const keepChatsArchived =
     keepChatsArchivedOverride !== null
@@ -68,6 +73,19 @@ const Chat = () => {
     }
   }, [isBrowserOnline]);
 
+  const refreshSyncRequests = useCallback(async () => {
+    if (!isBrowserOnline || !currentUserId) return;
+    try {
+      const res = await syncService.getRequests();
+      if (res?.success) {
+        setIncomingSyncRequests(res.data?.incomingPending || []);
+        setSyncStatusMap(res.data?.statusMap || {});
+      }
+    } catch (error) {
+      console.error('Failed to fetch sync requests:', error);
+    }
+  }, [isBrowserOnline, currentUserId]);
+
   useEffect(() => {
     const loadData = async () => {
       try {
@@ -91,6 +109,8 @@ const Chat = () => {
           if (blockRes.success) {
             setBlockedUsers(blockRes.data.blockedUsers || []);
           }
+
+          await refreshSyncRequests();
         }
       } catch (error) {
         console.error('Error loading chat data:', error);
@@ -98,7 +118,46 @@ const Chat = () => {
     };
 
     loadData();
-  }, [isBrowserOnline]);
+  }, [isBrowserOnline, refreshSyncRequests]);
+
+  useEffect(() => {
+    if (!socket || !currentUserId) return;
+
+    const handleSyncRequestReceived = ({ request } = {}) => {
+      if (!request) return;
+      const senderId = String(request.sender?._id || request.sender || '');
+      const recipientId = String(request.recipient?._id || request.recipient || '');
+      if (recipientId !== currentUserId) return;
+
+      playMessageReceiveSound();
+      setIncomingSyncRequests((prev) => {
+        if (prev.some((item) => String(item._id) === String(request._id))) return prev;
+        return [request, ...prev];
+      });
+      if (senderId) {
+        setSyncStatusMap((prev) => ({ ...prev, [senderId]: 'pending_received' }));
+      }
+    };
+
+    const handleSyncRequestResponded = ({ request, status } = {}) => {
+      if (!request) return;
+      const senderId = String(request.sender?._id || request.sender || '');
+      const recipientId = String(request.recipient?._id || request.recipient || '');
+      const nextStatus = status || request.status;
+
+      if (senderId === currentUserId && recipientId) {
+        setSyncStatusMap((prev) => ({ ...prev, [recipientId]: nextStatus }));
+      }
+    };
+
+    socket.on('sync:request_received', handleSyncRequestReceived);
+    socket.on('sync:request_responded', handleSyncRequestResponded);
+
+    return () => {
+      socket.off('sync:request_received', handleSyncRequestReceived);
+      socket.off('sync:request_responded', handleSyncRequestResponded);
+    };
+  }, [socket, currentUserId]);
 
   useEffect(() => {
     if (!socket || !currentUserId) return;
@@ -222,6 +281,56 @@ const Chat = () => {
     refreshConversationsFromServer,
   ]);
 
+  const handleSendSyncRequest = async (targetUser) => {
+    const targetId = String(targetUser?._id || targetUser?.id || targetUser || '');
+    if (!targetId) return;
+
+    const res = await syncService.sendRequest(targetId);
+    if (res?.success) {
+      const nextStatus = res.data?.relationStatus || 'pending_sent';
+      setSyncStatusMap((prev) => ({ ...prev, [targetId]: nextStatus }));
+    }
+  };
+
+  const handleRespondSyncRequest = async (requestId, action) => {
+    if (!requestId || respondingSyncId) return;
+    setRespondingSyncId(requestId);
+    try {
+      const res = await syncService.respondToRequest(requestId, action);
+      if (res?.success) {
+        const reqDoc = res.data?.request;
+        const senderId = String(reqDoc?.sender?._id || reqDoc?.sender || '');
+        const nextStatus = action === 'accept' ? 'accepted' : 'declined';
+
+        setIncomingSyncRequests((prev) =>
+          prev.filter((item) => String(item._id) !== String(requestId))
+        );
+        if (senderId) {
+          setSyncStatusMap((prev) => ({ ...prev, [senderId]: nextStatus }));
+        }
+      }
+    } catch (error) {
+      console.error('Failed to respond to sync request:', error);
+    } finally {
+      setRespondingSyncId(null);
+    }
+  };
+
+  const activePartnerSyncStatus = useMemo(() => {
+    if (!activeConversation || activeConversation.isGroup) return 'accepted';
+    const partner = activeConversation.participants?.find(
+      (p) => String(p._id || p.id) !== currentUserId
+    );
+    const partnerId = String(partner?._id || partner?.id || '');
+    if (!partnerId) return 'none';
+    return syncStatusMap[partnerId] || 'none';
+  }, [activeConversation, currentUserId, syncStatusMap]);
+
+  const isActiveSyncAccepted =
+    !activeConversation ||
+    activeConversation.isGroup ||
+    activePartnerSyncStatus === 'accepted';
+
   const handleSelectConversation = (conv) => {
     setActiveConversation(conv);
     if (conv?._id && currentUserId) {
@@ -334,7 +443,7 @@ const Chat = () => {
   };
 
   const handleStartCall = (callType) => {
-    if (!activeConversation || activeConversation.isGroup) return;
+    if (!activeConversation || activeConversation.isGroup || !isActiveSyncAccepted) return;
     const partner = activeConversation.participants?.find(
       (p) => String(p._id || p.id) !== currentUserId
     );
@@ -359,6 +468,9 @@ const Chat = () => {
       viewingArchived={viewingArchived}
       onOpenArchived={handleOpenArchived}
       onOpenAllChats={handleOpenAllChats}
+      incomingSyncRequests={incomingSyncRequests}
+      onRespondSyncRequest={handleRespondSyncRequest}
+      respondingSyncId={respondingSyncId}
     >
       <Sidebar
         conversations={conversations}
@@ -366,6 +478,8 @@ const Chat = () => {
         activeConversation={activeConversation}
         onSelectConversation={handleSelectConversation}
         onConversationCreated={handleConversationCreated}
+        onSendSyncRequest={handleSendSyncRequest}
+        syncStatusMap={syncStatusMap}
         viewingArchived={viewingArchived}
         setViewingArchived={(val) => (val ? handleOpenArchived() : handleOpenAllChats())}
         keepChatsArchived={keepChatsArchived}
@@ -376,6 +490,8 @@ const Chat = () => {
       <ChatWindow
         conversation={activeConversation}
         blockedUsers={blockedUsers}
+        isSyncAccepted={isActiveSyncAccepted}
+        syncStatus={activePartnerSyncStatus}
         onToggleArchive={handleToggleArchive}
         onToggleBlock={handleToggleBlock}
         onBackMobile={() => setActiveConversation(null)}
@@ -388,7 +504,12 @@ const Chat = () => {
         onConversationUpdated={handleConversationUpdated}
       />
 
-      <CallScreen callState={callState} onCloseCall={() => setCallState(null)} />
+      <CallScreen
+        callState={callState}
+        onCloseCall={() => setCallState(null)}
+        isSyncAccepted={isActiveSyncAccepted}
+        syncStatus={activePartnerSyncStatus}
+      />
     </MainLayout>
   );
 };

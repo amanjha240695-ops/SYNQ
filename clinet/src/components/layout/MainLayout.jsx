@@ -7,6 +7,9 @@ const MainLayout = ({
   viewingArchived = false,
   onOpenArchived,
   onOpenAllChats,
+  incomingSyncRequests = [],
+  onRespondSyncRequest,
+  respondingSyncId = null,
 }) => {
   return (
     <div className="synq-app-shell">
@@ -15,6 +18,9 @@ const MainLayout = ({
         viewingArchived={viewingArchived}
         onOpenArchived={onOpenArchived}
         onOpenAllChats={onOpenAllChats}
+        incomingSyncRequests={incomingSyncRequests}
+        onRespondSyncRequest={onRespondSyncRequest}
+        respondingSyncId={respondingSyncId}
       />
       {children}
     </div>

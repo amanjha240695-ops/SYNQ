@@ -6,6 +6,7 @@ const Message = require('../models/Message');
 const { MESSAGE_TYPES } = require('../constants/messageTypes');
 const { registerPresenceHandlers } = require('./presenceHandler');
 const { registerMessageHandlers } = require('./messageHandler');
+const { checkCanInteract } = require('../controllers/syncRequestController');
 
 // Extract a named cookie value from the raw Cookie header without external dependencies
 const parseCookieValue = (cookieHeader, targetName) => {
@@ -47,7 +48,7 @@ const getBlockStatus = async (callerId, calleeId) => {
   return { callerBlockedCallee, calleeBlockedCaller };
 };
 
-// Verify that two users share a valid conversation and neither has blocked the other
+// Verify that two users share a valid conversation, have an accepted Sync, and neither blocked the other
 const canSignalPeer = async (userId, peerId) => {
   if (!mongoose.isValidObjectId(peerId) || userId.toString() === peerId.toString()) {
     return false;
@@ -55,6 +56,11 @@ const canSignalPeer = async (userId, peerId) => {
 
   const { callerBlockedCallee, calleeBlockedCaller } = await getBlockStatus(userId, peerId);
   if (callerBlockedCallee || calleeBlockedCaller) {
+    return false;
+  }
+
+  const syncPermission = await checkCanInteract(userId, peerId);
+  if (!syncPermission.allowed) {
     return false;
   }
 
@@ -97,12 +103,15 @@ const initializeSocket = (io) => {
   });
 
   io.on('connection', (socket) => {
+    const userRoomId = socket.user._id.toString();
+    // Join personal room so direct user-targeted events (like Sync requests) arrive reliably
+    socket.join(userRoomId);
     console.log(`Authenticated socket connected: ${socket.user.username} (${socket.id})`);
 
     registerPresenceHandlers(io, socket);
     registerMessageHandlers(io, socket);
 
-    // WebRTC call signaling relay with silent block and silent archive enforcement
+    // WebRTC call signaling relay with Sync, silent block, and silent archive enforcement
     socket.on('call:offer', async ({ to, offer, callType } = {}) => {
       try {
         if (!mongoose.isValidObjectId(to) || socket.user._id.toString() === to.toString()) {
@@ -124,6 +133,18 @@ const initializeSocket = (io) => {
 
         // Silently drop call attempts when the recipient has blocked the caller
         if (calleeBlockedCaller) {
+          return;
+        }
+
+        // Enforce accepted Sync status before placing a direct call
+        const syncPermission = await checkCanInteract(socket.user._id, to);
+        if (!syncPermission.allowed) {
+          socket.emit('call:blocked', {
+            message:
+              syncPermission.status === 'declined'
+                ? 'Sync request was declined. Calling remains locked.'
+                : 'Send a "Sync with me" request and get it accepted to place calls.',
+          });
           return;
         }
 

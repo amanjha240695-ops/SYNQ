@@ -26,12 +26,22 @@ export const SynqLogo = ({ size = 26 }) => (
   </svg>
 );
 
-const Navbar = ({ archivedCount = 0, viewingArchived = false, onOpenArchived, onOpenAllChats }) => {
+const Navbar = ({
+  archivedCount = 0,
+  viewingArchived = false,
+  onOpenArchived,
+  onOpenAllChats,
+  incomingSyncRequests = [],
+}) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { notifications } = useSocket();
+
+  const totalUnreadAlerts =
+    (Array.isArray(notifications) ? notifications.length : 0) +
+    (Array.isArray(incomingSyncRequests) ? incomingSyncRequests.length : 0);
 
   const handleLogout = () => {
     logout();
@@ -89,10 +99,10 @@ const Navbar = ({ archivedCount = 0, viewingArchived = false, onOpenArchived, on
           type="button"
           className={`synq-rail-btn ${location.pathname === '/profile' && currentSearch === '?tab=notifications' ? 'active' : ''}`}
           onClick={() => navigate('/profile?tab=notifications')}
-          title="Notifications Center"
+          title={`Notifications Center (${totalUnreadAlerts})`}
         >
           <Bell size={21} />
-          {notifications.length > 0 && <span className="synq-rail-badge" />}
+          {totalUnreadAlerts > 0 && <span className="synq-rail-badge" />}
         </button>
 
         <button
