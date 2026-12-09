@@ -3,6 +3,7 @@ import { Archive, ArrowLeft, Search, UserPlus, Users, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useSocket } from '../../hooks/useSocket';
 import { chatService } from '../../services/chatService';
+import { syncService } from '../../services/syncService';
 import { formatSidebarTime } from '../../utils/formatDate';
 import ProfilePicture from '../profile/ProfilePicture';
 import CreateGroupModal from './CreateGroupModal';
@@ -31,6 +32,7 @@ const ChatList = ({
     loading: false,
     error: '',
   });
+  const [localSyncStatus, setLocalSyncStatus] = useState({});
   const [startingUserId, setStartingUserId] = useState(null);
   const [sendingSyncUserId, setSendingSyncUserId] = useState(null);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -202,7 +204,12 @@ const ChatList = ({
     try {
       if (onSendSyncRequest) {
         await onSendSyncRequest(targetUser);
+      } else {
+        await syncService.sendRequest(targetId);
       }
+      setLocalSyncStatus((prev) => ({ ...prev, [targetId]: 'pending_sent' }));
+    } catch (error) {
+      console.error('Failed to send sync request:', error);
     } finally {
       setSendingSyncUserId(null);
     }
@@ -382,7 +389,9 @@ const ChatList = ({
               searchResults.map((person) => {
                 const pid = String(person._id || person.id || '');
                 const syncStatus =
-                  syncStatusMap[pid] || (existingPartnerIds.has(pid) ? 'accepted' : 'none');
+                  localSyncStatus[pid] ||
+                  syncStatusMap[pid] ||
+                  (existingPartnerIds.has(pid) ? 'accepted' : 'none');
                 const isAccepted = syncStatus === 'accepted';
                 const isPending = syncStatus === 'pending_sent';
                 const isDeclined = syncStatus === 'declined';
@@ -410,9 +419,6 @@ const ChatList = ({
                     <div className="synq-chat-meta">
                       <div className="synq-chat-name">{person.name}</div>
                       <div className="synq-chat-preview">@{person.username}</div>
-                      <div className="synq-chat-preview" style={{ fontSize: '11px', opacity: 0.7 }}>
-                        ID: {pid}
-                      </div>
                     </div>
 
                     {isAccepted ? (
@@ -464,7 +470,9 @@ const ChatList = ({
                 <div className="synq-chat-meta">
                   <div className="synq-chat-top synq-archive-banner-top">
                     <span className="synq-chat-name">Archived</span>
-                    <span className="synq-archive-banner-count">{archivedChats.length}</span>
+                    <span className="synq-archive-banner-count">
+                      {archivedChats.length}
+                    </span>
                   </div>
                 </div>
               </div>
