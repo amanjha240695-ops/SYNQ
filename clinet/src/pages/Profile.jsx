@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Ban, Bell, Palette, Shield, Sparkles, User } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 import { useTheme } from '../context/ThemeContext';
 import { useSocket } from '../hooks/useSocket';
 import { chatService } from '../services/chatService';
+import { syncService } from '../services/syncService';
 import MainLayout from '../components/layout/MainLayout';
 import ProfileCard from '../components/profile/ProfileCard';
 import ProfilePicture from '../components/profile/ProfilePicture';
+import NotificationPanel from '../components/notifications/NotificationPanel';
 import Button from '../components/common/Button';
 import '../styles/profile.css';
 
@@ -14,9 +17,50 @@ const Profile = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'account';
 
+  const { user } = useAuth();
+  const currentUserId = String(user?._id || user?.id || '');
+
   const { theme, toggleTheme, autoMoodEnabled, toggleAutoMood } = useTheme();
-  const { notifications, clearNotifications } = useSocket();
+  const { socket, isBrowserOnline, notifications, clearNotifications } = useSocket();
   const [blockedUsers, setBlockedUsers] = useState([]);
+  const [incomingSyncRequests, setIncomingSyncRequests] = useState([]);
+  const [respondingSyncId, setRespondingSyncId] = useState(null);
+
+  const loadIncomingSyncRequests = useCallback(async () => {
+    if (!isBrowserOnline || !currentUserId) return;
+    try {
+      const res = await syncService.getRequests();
+      if (res?.success) {
+        setIncomingSyncRequests(res.data?.incomingPending || []);
+      }
+    } catch (error) {
+      console.error('Failed to load sync requests:', error);
+    }
+  }, [isBrowserOnline, currentUserId]);
+
+  useEffect(() => {
+    void loadIncomingSyncRequests();
+  }, [loadIncomingSyncRequests]);
+
+  useEffect(() => {
+    if (!socket || !currentUserId) return;
+
+    const handleSyncRequestReceived = ({ request } = {}) => {
+      if (!request) return;
+      const recipientId = String(request.recipient?._id || request.recipient || '');
+      if (recipientId !== currentUserId) return;
+
+      setIncomingSyncRequests((prev) => {
+        if (prev.some((item) => String(item._id) === String(request._id))) return prev;
+        return [request, ...prev];
+      });
+    };
+
+    socket.on('sync:request_received', handleSyncRequestReceived);
+    return () => {
+      socket.off('sync:request_received', handleSyncRequestReceived);
+    };
+  }, [socket, currentUserId]);
 
   useEffect(() => {
     if (activeTab !== 'privacy') return;
@@ -52,8 +96,29 @@ const Profile = () => {
     }
   };
 
+  const handleRespondSyncRequest = async (requestId, action) => {
+    if (!requestId || respondingSyncId) return;
+    setRespondingSyncId(requestId);
+    try {
+      const res = await syncService.respondToRequest(requestId, action);
+      if (res?.success) {
+        setIncomingSyncRequests((prev) =>
+          prev.filter((item) => String(item._id) !== String(requestId))
+        );
+        await loadIncomingSyncRequests();
+      }
+    } catch (error) {
+      console.error('Failed to respond to sync request:', error);
+    } finally {
+      setRespondingSyncId(null);
+    }
+  };
+
+  const totalNotificationBadgeCount =
+    (Array.isArray(notifications) ? notifications.length : 0) + incomingSyncRequests.length;
+
   return (
-    <MainLayout>
+    <MainLayout incomingSyncRequests={incomingSyncRequests}>
       <div className="synq-workspace-page">
         <div className="synq-workspace-container">
           <div className="synq-workspace-header">
@@ -95,7 +160,7 @@ const Profile = () => {
                 className={`synq-workspace-nav-btn ${activeTab === 'notifications' ? 'active' : ''}`}
                 onClick={() => setSearchParams({ tab: 'notifications' })}
               >
-                <Bell size={18} /> Notifications ({notifications.length})
+                <Bell size={18} /> Notifications ({totalNotificationBadgeCount})
               </button>
             </div>
 
@@ -177,7 +242,7 @@ const Profile = () => {
                     <div>
                       <h2 className="synq-notif-panel-title">Notification Center</h2>
                       <p className="synq-notif-panel-sub">
-                        Real-time alerts for incoming messages and unlocked Time Capsules.
+                        Manage incoming "Sync with me" requests and real-time alerts.
                       </p>
                     </div>
                     {notifications.length > 0 && (
@@ -187,10 +252,20 @@ const Profile = () => {
                     )}
                   </div>
 
-                  {notifications.length === 0 ? (
+                  {incomingSyncRequests.length > 0 && (
+                    <div className="synq-sync-requests-section">
+                      <NotificationPanel
+                        incomingRequests={incomingSyncRequests}
+                        onRespondRequest={handleRespondSyncRequest}
+                        respondingId={respondingSyncId}
+                      />
+                    </div>
+                  )}
+
+                  {notifications.length === 0 && incomingSyncRequests.length === 0 ? (
                     <div className="synq-empty-state-box notifications">
                       <Bell size={28} className="synq-empty-state-icon" />
-                      <p>You are all caught up! No unread notifications.</p>
+                      <p>You are all caught up! No unread notifications or sync requests.</p>
                     </div>
                   ) : (
                     notifications.map((item) => (
