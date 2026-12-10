@@ -19,6 +19,7 @@ const CallSession = ({
   callState,
   onCloseCall,
   onCallLogged,
+  onStopRingtone,
   isSyncAccepted = true,
   syncStatus = 'accepted',
 }) => {
@@ -69,6 +70,11 @@ const CallSession = ({
   useEffect(() => {
     isConnectedRef.current = isConnected;
   }, [isConnected]);
+
+  const haltAllRingtone = useCallback(() => {
+    stopIncomingRingtone();
+    onStopRingtone?.();
+  }, [onStopRingtone]);
 
   // Live call duration counter once connected
   useEffect(() => {
@@ -124,7 +130,7 @@ const CallSession = ({
   );
 
   const cleanupMedia = useCallback(() => {
-    stopIncomingRingtone();
+    haltAllRingtone();
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
     if (peerRef.current) {
@@ -135,12 +141,13 @@ const CallSession = ({
       peerRef.current.close();
     }
     peerRef.current = null;
-  }, []);
+  }, [haltAllRingtone]);
 
   const handleRingTimeout = useEffectEvent(() => {
     // Ignore the timeout if the call was already answered or connected
     if (isConnectedRef.current || answeredRef.current) return;
 
+    haltAllRingtone();
     setStatusText('No Answer — Call Ended');
     if (socket && callState?.targetUser?._id) {
       socket.emit('call:end', { to: callState.targetUser._id });
@@ -166,15 +173,16 @@ const CallSession = ({
     if (callState?.isIncoming && !hasAccepted) {
       startIncomingRingtone();
     } else {
-      stopIncomingRingtone();
+      haltAllRingtone();
     }
 
     return () => {
-      stopIncomingRingtone();
+      haltAllRingtone();
     };
-  }, [callState, hasAccepted, isCallLocked]);
+  }, [callState, hasAccepted, isCallLocked, haltAllRingtone]);
 
   const onDeclinedEvent = useEffectEvent(() => {
+    haltAllRingtone();
     setStatusText('Call Declined');
     recordCallHistory('declined');
     cleanupMedia();
@@ -182,12 +190,14 @@ const CallSession = ({
   });
 
   const onBlockedEvent = useEffectEvent(({ message } = {}) => {
+    haltAllRingtone();
     setStatusText(message || 'Call Unavailable');
     cleanupMedia();
     setTimeout(() => onCloseCall(), 1300);
   });
 
   const onEndedEvent = useEffectEvent(() => {
+    haltAllRingtone();
     setStatusText('Call Ended');
     recordCallHistory(isConnectedRef.current ? 'completed' : 'missed');
     cleanupMedia();
@@ -412,13 +422,14 @@ const CallSession = ({
   }
 
   const handleReceiveCall = () => {
-    stopIncomingRingtone();
+    haltAllRingtone();
     answeredRef.current = true;
     setStatusText('Connecting...');
     setHasAccepted(true);
   };
 
   const handleDeclineCall = () => {
+    haltAllRingtone();
     if (socket && callState?.targetUser?._id) {
       socket.emit('call:decline', { to: callState.targetUser._id });
     }
@@ -427,6 +438,7 @@ const CallSession = ({
   };
 
   const handleHangup = () => {
+    haltAllRingtone();
     if (socket && callState?.targetUser?._id) {
       socket.emit('call:end', { to: callState.targetUser._id });
     }
@@ -555,6 +567,7 @@ const CallScreen = ({
   callState,
   onCloseCall,
   onCallLogged,
+  onStopRingtone,
   isSyncAccepted = true,
   syncStatus = 'accepted',
 }) => {
@@ -568,6 +581,7 @@ const CallScreen = ({
       callState={callState}
       onCloseCall={onCloseCall}
       onCallLogged={onCallLogged}
+      onStopRingtone={onStopRingtone}
       isSyncAccepted={isSyncAccepted}
       syncStatus={syncStatus}
     />

@@ -6,11 +6,7 @@ import { chatService } from '../services/chatService';
 import { syncService } from '../services/syncService';
 import api from '../services/api';
 import { getLocalConversations, saveConversationsToLocal } from '../database/stores/messagesStore';
-import {
-  playMessageReceiveSound,
-  startIncomingRingtone,
-  stopIncomingRingtone,
-} from '../utils/soundEngine';
+import { playMessageReceiveSound } from '../utils/soundEngine';
 import MainLayout from '../components/layout/MainLayout';
 import Sidebar from '../components/layout/Sidebar';
 import ChatWindow from '../components/chat/ChatWindow';
@@ -51,9 +47,33 @@ const Chat = () => {
   const blockedUsersRef = useRef([]);
   const activeConversationIdRef = useRef('');
   const keepChatsArchivedRef = useRef(true);
+  const incomingRingtoneRef = useRef(null);
 
   // ICE candidates that arrive before the incoming call screen exists, stored per caller id
   const earlyCandidatesRef = useRef({});
+
+  const stopIncomingCallAudio = useCallback(() => {
+    const audio = incomingRingtoneRef.current;
+    if (!audio) return;
+    audio.pause();
+    audio.currentTime = 0;
+    incomingRingtoneRef.current = null;
+  }, []);
+
+  const startIncomingCallAudio = useCallback(() => {
+    stopIncomingCallAudio();
+    try {
+      const audio = new Audio('/sounds/ringtone.mp3');
+      audio.loop = true;
+      audio.volume = 0.9;
+      incomingRingtoneRef.current = audio;
+      audio.play().catch((err) => {
+        console.warn('Incoming ringtone autoplay blocked:', err?.message || err);
+      });
+    } catch (err) {
+      console.error('Failed to start incoming ringtone:', err);
+    }
+  }, [stopIncomingCallAudio]);
 
   const viewingArchived = searchParams.get('view') === 'archived';
   const keepChatsArchived =
@@ -78,6 +98,12 @@ const Chat = () => {
   useEffect(() => {
     keepChatsArchivedRef.current = keepChatsArchived;
   }, [keepChatsArchived]);
+
+  useEffect(() => {
+    return () => {
+      stopIncomingCallAudio();
+    };
+  }, [stopIncomingCallAudio]);
 
   const handleOpenArchived = () => {
     setSearchParams({ view: 'archived' });
@@ -216,8 +242,7 @@ const Chat = () => {
         earlyCandidates,
       });
 
-      // Start looping incoming ringtone immediately when incoming call arrives
-      startIncomingRingtone();
+      startIncomingCallAudio();
     };
 
     // Buffer ICE candidates in case they reach this device before the call offer does
@@ -326,7 +351,7 @@ const Chat = () => {
       socket.off('group:updated', handleGroupUpdatedSocket);
       socket.off('group:removed', handleGroupRemovedSocket);
     };
-  }, [socket, currentUserId, refreshConversationsFromServer]);
+  }, [socket, currentUserId, refreshConversationsFromServer, startIncomingCallAudio]);
 
   const handleSendSyncRequest = async (targetUser) => {
     const targetId = String(targetUser?._id || targetUser?.id || targetUser || '');
@@ -521,10 +546,10 @@ const Chat = () => {
 
   // Close the call screen, stop any active ringtone, and drop leftover buffered ICE candidates
   const handleCloseCall = useCallback(() => {
-    stopIncomingRingtone();
+    stopIncomingCallAudio();
     earlyCandidatesRef.current = {};
     setCallState(null);
-  }, []);
+  }, [stopIncomingCallAudio]);
 
   const archivedCount = conversations.filter((conv) =>
     (conv.archivedBy || []).some(
@@ -581,6 +606,7 @@ const Chat = () => {
         onCallLogged={handleCallLogged}
         isSyncAccepted={callState?.isIncoming ? true : isActiveSyncAccepted}
         syncStatus={activePartnerSyncStatus}
+        onStopRingtone={stopIncomingCallAudio}
       />
     </MainLayout>
   );
