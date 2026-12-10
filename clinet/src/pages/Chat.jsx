@@ -48,6 +48,9 @@ const Chat = () => {
   const activeConversationIdRef = useRef('');
   const keepChatsArchivedRef = useRef(true);
 
+  // ICE candidates that arrive before the incoming call screen exists, stored per caller id
+  const earlyCandidatesRef = useRef({});
+
   const viewingArchived = searchParams.get('view') === 'archived';
   const keepChatsArchived =
     keepChatsArchivedOverride !== null
@@ -193,6 +196,10 @@ const Chat = () => {
       );
       if (isBlockedCaller) return;
 
+      // Hand over any ICE candidates that arrived before this incoming call event
+      const earlyCandidates = earlyCandidatesRef.current[callerId] || [];
+      delete earlyCandidatesRef.current[callerId];
+
       setCallState({
         isIncoming: true,
         targetUser: {
@@ -202,7 +209,18 @@ const Chat = () => {
         },
         offer,
         callType: callType || 'audio',
+        earlyCandidates,
       });
+    };
+
+    // Buffer ICE candidates in case they reach this device before the call offer does
+    const handleEarlyCandidate = ({ from, candidate } = {}) => {
+      const fromId = String(from || '');
+      if (!fromId || !candidate) return;
+
+      const existing = earlyCandidatesRef.current[fromId] || [];
+      // Keep the buffer small so stale candidates from old calls cannot pile up
+      earlyCandidatesRef.current[fromId] = [...existing, candidate].slice(-60);
     };
 
     const handleSidebarMessageReceive = (incoming) => {
@@ -287,6 +305,7 @@ const Chat = () => {
     };
 
     socket.on('call:incoming', handleIncomingCall);
+    socket.on('call:ice-candidate', handleEarlyCandidate);
     socket.on('message:receive', handleSidebarMessageReceive);
     socket.on('group:created', handleGroupCreatedSocket);
     socket.on('group:updated', handleGroupUpdatedSocket);
@@ -294,6 +313,7 @@ const Chat = () => {
 
     return () => {
       socket.off('call:incoming', handleIncomingCall);
+      socket.off('call:ice-candidate', handleEarlyCandidate);
       socket.off('message:receive', handleSidebarMessageReceive);
       socket.off('group:created', handleGroupCreatedSocket);
       socket.off('group:updated', handleGroupUpdatedSocket);
@@ -399,6 +419,17 @@ const Chat = () => {
     );
   }, []);
 
+  // After a call card is saved, update the sidebar and ask the open chat to refetch so the card shows immediately
+  const handleCallLogged = useCallback(
+    (conversationId, loggedMessage) => {
+      if (conversationId && loggedMessage) {
+        handleMessageSentUpdate(conversationId, loggedMessage);
+      }
+      window.dispatchEvent(new CustomEvent('synq:socket-resumed'));
+    },
+    [handleMessageSentUpdate]
+  );
+
   // Instant optimistic archive / unarchive update with server rollback on failure
   const handleToggleArchive = async (conversationId) => {
     const previousSnapshot = conversationsRef.current;
@@ -476,8 +507,16 @@ const Chat = () => {
         _id: String(partner._id || partner.id),
       },
       callType,
+      // Pass the conversation so the call card is logged into the right chat
+      conversationId: String(activeConversation._id),
     });
   };
+
+  // Close the call screen and drop any leftover buffered ICE candidates
+  const handleCloseCall = useCallback(() => {
+    earlyCandidatesRef.current = {};
+    setCallState(null);
+  }, []);
 
   const archivedCount = conversations.filter((conv) =>
     (conv.archivedBy || []).some(
@@ -527,10 +566,12 @@ const Chat = () => {
         onConversationUpdated={handleConversationUpdated}
       />
 
+      {/* Incoming calls are already sync-checked by the server, so an unrelated open chat must not lock them */}
       <CallScreen
         callState={callState}
-        onCloseCall={() => setCallState(null)}
-        isSyncAccepted={isActiveSyncAccepted}
+        onCloseCall={handleCloseCall}
+        onCallLogged={handleCallLogged}
+        isSyncAccepted={callState?.isIncoming ? true : isActiveSyncAccepted}
         syncStatus={activePartnerSyncStatus}
       />
     </MainLayout>

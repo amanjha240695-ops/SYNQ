@@ -41,7 +41,10 @@ const CallSession = ({
   const remoteAudioRef = useRef(null);
   const peerRef = useRef(null);
   const localStreamRef = useRef(null);
-  const pendingCandidatesRef = useRef([]);
+  // Start with any ICE candidates that arrived before this call screen was mounted
+  const pendingCandidatesRef = useRef(
+    Array.isArray(callState?.earlyCandidates) ? [...callState.earlyCandidates] : []
+  );
   const hasLoggedRef = useRef(false);
   const callSecondsRef = useRef(0);
   const isConnectedRef = useRef(false);
@@ -280,16 +283,30 @@ const CallSession = ({
           attachRemoteStream(remoteStream);
         };
 
+        // Caller side: hold local candidates until the offer has been emitted, so the callee never gets candidates first
+        let offerSent = Boolean(activeCall?.isIncoming);
+        const queuedLocalCandidates = [];
+        const flushLocalCandidates = () => {
+          offerSent = true;
+          queuedLocalCandidates.splice(0).forEach((candidate) => {
+            socket.emit('call:ice-candidate', { to: targetUserId, candidate });
+          });
+        };
+
         peer.onicecandidate = (event) => {
-          if (event.candidate) {
-            socket.emit('call:ice-candidate', {
-              to: targetUserId,
-              candidate: event.candidate,
-            });
+          if (!event.candidate) return;
+          if (!offerSent) {
+            queuedLocalCandidates.push(event.candidate);
+            return;
           }
+          socket.emit('call:ice-candidate', {
+            to: targetUserId,
+            candidate: event.candidate,
+          });
         };
 
         peer.onconnectionstatechange = () => {
+          console.info('[call] connection state:', peer.connectionState);
           if (peer.connectionState === 'connected') {
             markConnected();
           } else if (peer.connectionState === 'failed') {
@@ -298,6 +315,7 @@ const CallSession = ({
         };
 
         peer.oniceconnectionstatechange = () => {
+          console.info('[call] ice state:', peer.iceConnectionState);
           if (['connected', 'completed'].includes(peer.iceConnectionState)) {
             markConnected();
           } else if (peer.iceConnectionState === 'failed') {
@@ -329,6 +347,9 @@ const CallSession = ({
             offer,
             callType,
           });
+
+          // Offer is out, so it is now safe to send the queued candidates
+          flushLocalCandidates();
         }
       } catch (error) {
         console.error('WebRTC setup error:', error);
