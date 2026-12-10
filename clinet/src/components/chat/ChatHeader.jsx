@@ -16,6 +16,7 @@ import { useSocket } from '../../hooks/useSocket';
 import ProfilePicture from '../profile/ProfilePicture';
 import '../../styles/chatHeader.css';
 
+// Render conversation header with compact mobile mood badge, call controls, and chat menu
 const ChatHeader = ({
   conversation,
   partner,
@@ -42,6 +43,7 @@ const ChatHeader = ({
   const isOnline = !isGroup && partner?._id ? onlineUserIds.includes(partner._id) : false;
   const displayName = isGroup ? conversation.groupName : partner?.name || 'User';
   const displayAvatar = isGroup ? conversation.groupAvatar : partner?.avatar;
+  const moodBadgeText = autoMoodEnabled ? detectedMoodLabel : 'Off';
 
   return (
     <header className="synq-chat-header">
@@ -59,7 +61,7 @@ const ChatHeader = ({
           className="synq-header-profile-trigger"
           onClick={() => (isGroup ? onOpenGroupInfo?.() : onOpenMediaLinksDocs?.())}
         >
-          <ProfilePicture src={displayAvatar} name={displayName} size={42} isOnline={isOnline} />
+          <ProfilePicture src={displayAvatar} name={displayName} size={40} isOnline={isOnline} />
 
           <div className="synq-header-info">
             <div className="synq-header-name">{displayName}</div>
@@ -83,10 +85,14 @@ const ChatHeader = ({
           type="button"
           className={`synq-mood-pill ${autoMoodEnabled ? 'on' : ''}`}
           onClick={toggleAutoMood}
-          title="Toggle Auto Mood Chat Theme"
+          title={autoMoodEnabled ? `Mood: ${detectedMoodLabel} (Tap to toggle)` : 'Mood Off (Tap to toggle)'}
+          aria-label={`Mood: ${moodBadgeText}`}
         >
-          <Sparkles size={14} />
-          <span>{autoMoodEnabled ? `Mood: ${detectedMoodLabel}` : 'Mood Off'}</span>
+          <Sparkles size={13} />
+          <span className="synq-mood-label-desktop">
+            {autoMoodEnabled ? `Mood: ${detectedMoodLabel}` : 'Mood Off'}
+          </span>
+          <span className="synq-mood-label-mobile">{moodBadgeText}</span>
         </button>
 
         {!isGroup && !isBlocked && (
@@ -97,7 +103,7 @@ const ChatHeader = ({
               onClick={() => onStartCall?.('audio')}
               title="Audio Call"
             >
-              <Phone size={19} />
+              <Phone size={18} />
             </button>
 
             <button
@@ -106,7 +112,7 @@ const ChatHeader = ({
               onClick={() => onStartCall?.('video')}
               title="Video Call"
             >
-              <Video size={19} />
+              <Video size={18} />
             </button>
           </>
         )}
@@ -118,7 +124,7 @@ const ChatHeader = ({
           title="More options"
           aria-label="More options"
         >
-          <MoreVertical size={20} />
+          <MoreVertical size={19} />
         </button>
 
         {menuOpen && (

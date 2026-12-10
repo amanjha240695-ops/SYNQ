@@ -28,6 +28,7 @@ import Loader from '../common/Loader';
 import Button from '../common/Button';
 import '../../styles/chatWindow.css';
 
+// Infer conversation mood from recent non-sensitive text messages
 const detectConversationMood = (messages = []) => {
   const recentText = messages
     .slice(-15)
@@ -83,7 +84,7 @@ const ChatWindow = ({
   const { socket, isBrowserOnline } = useSocket();
   const { autoMoodEnabled } = useTheme();
   const currentUserId = String(user?._id || user?.id || '');
-  const conversationId = conversation?._id || '';
+  const conversationId = String(conversation?._id || '');
 
   const [messages, setMessages] = useState([]);
   const [capsules, setCapsules] = useState([]);
@@ -113,6 +114,11 @@ const ChatWindow = ({
   const positionedForConvRef = useRef(null);
   const isUserNearBottomRef = useRef(true);
 
+  // Keep latest values in refs so socket event callbacks never use stale closures
+  const isArchivedRef = useRef(false);
+  const onMessageSentUpdateRef = useRef(onMessageSentUpdate);
+  const onConversationUpdatedRef = useRef(onConversationUpdated);
+
   const [firstUnreadMessageId, setFirstUnreadMessageId] = useState(null);
   const [showJumpBottomBtn, setShowJumpBottomBtn] = useState(false);
   const [newMessagesWhileAwayCount, setNewMessagesWhileAwayCount] = useState(0);
@@ -138,6 +144,18 @@ const ChatWindow = ({
       (entry) => String(typeof entry === 'object' ? entry._id : entry) === currentUserId
     );
   }, [conversation, currentUserId]);
+
+  useEffect(() => {
+    isArchivedRef.current = isArchived;
+  }, [isArchived]);
+
+  useEffect(() => {
+    onMessageSentUpdateRef.current = onMessageSentUpdate;
+  }, [onMessageSentUpdate]);
+
+  useEffect(() => {
+    onConversationUpdatedRef.current = onConversationUpdated;
+  }, [onConversationUpdated]);
 
   const isBlocked = useMemo(() => {
     if (isGroup || !partner?._id) return false;
@@ -215,8 +233,8 @@ const ChatWindow = ({
         } else {
           setPage(nextPage);
           setMessages((prev) => {
-            const existingIds = new Set(prev.map((m) => m._id));
-            const uniqueOlder = olderBatch.filter((m) => !existingIds.has(m._id));
+            const existingIds = new Set(prev.map((m) => String(m._id)));
+            const uniqueOlder = olderBatch.filter((m) => !existingIds.has(String(m._id)));
             return [...uniqueOlder, ...prev];
           });
           await saveMessagesToLocal(olderBatch);
@@ -323,12 +341,24 @@ const ChatWindow = ({
 
     void loadConversationData();
 
-    if (socket) socket.emit('chat:join', conversationId);
+    const joinRoom = () => {
+      if (socket) {
+        socket.emit('chat:join', conversationId);
+      }
+    };
+
+    joinRoom();
+    if (socket) {
+      socket.on('connect', joinRoom);
+    }
 
     return () => {
       isMounted = false;
       setIsPartnerTyping(false);
-      if (socket) socket.emit('chat:leave', conversationId);
+      if (socket) {
+        socket.off('connect', joinRoom);
+        socket.emit('chat:leave', conversationId);
+      }
     };
   }, [conversationId, isBrowserOnline, socket, currentUserId]);
 
@@ -361,88 +391,101 @@ const ChatWindow = ({
     if (!socket || !conversationId) return;
 
     const handleReceiveMessage = async (incoming) => {
-      if (incoming.conversationId !== conversationId) return;
+      if (!incoming) return;
+      const incomingConvId = String(incoming.conversationId || '');
+      if (incomingConvId !== conversationId) return;
 
       const senderId = String(
-        typeof incoming.sender === 'object' ? incoming.sender?._id : incoming.sender
+        typeof incoming.sender === 'object' ? incoming.sender?._id : incoming.sender || ''
       );
-      const isFromOther = senderId && senderId !== currentUserId;
+      const isFromOther = Boolean(senderId && senderId !== currentUserId);
 
-      if (isFromOther && !isArchived) {
+      if (isFromOther && !isArchivedRef.current) {
         playMessageReceiveSound();
       }
 
       setMessages((prev) => {
         const exists = prev.some(
           (m) =>
-            m._id === incoming._id ||
+            (m._id && incoming._id && String(m._id) === String(incoming._id)) ||
             (incoming.clientTempId && m.clientTempId === incoming.clientTempId)
         );
         if (exists) {
           return prev.map((m) =>
-            incoming.clientTempId && m.clientTempId === incoming.clientTempId ? incoming : m
+            (incoming.clientTempId && m.clientTempId === incoming.clientTempId) ||
+            (m._id && incoming._id && String(m._id) === String(incoming._id))
+              ? incoming
+              : m
           );
         }
         return [...prev, incoming];
       });
 
-      if (isFromOther && !isUserNearBottomRef.current) {
-        setNewMessagesWhileAwayCount((c) => c + 1);
-        setShowJumpBottomBtn(true);
+      if (isFromOther) {
+        isUserNearBottomRef.current = true;
+        if (!isUserNearBottomRef.current) {
+          setNewMessagesWhileAwayCount((c) => c + 1);
+          setShowJumpBottomBtn(true);
+        }
+        chatService.markConversationRead(conversationId).catch(() => {});
       }
 
-      await saveMessagesToLocal([incoming]);
-      onMessageSentUpdate?.(conversationId, incoming);
+      await saveMessagesToLocal([incoming]).catch(() => {});
+      onMessageSentUpdateRef.current?.(conversationId, incoming);
     };
 
     const handleMessagesDeleted = async ({ conversationId: deletedConvId, messageIds = [] }) => {
-      if (deletedConvId === conversationId) {
-        setMessages((prev) => prev.filter((m) => !messageIds.includes(m._id)));
-        await deleteLocalMessagesByIds(messageIds);
+      if (String(deletedConvId) === conversationId) {
+        setMessages((prev) => prev.filter((m) => !messageIds.includes(String(m._id))));
+        await deleteLocalMessagesByIds(messageIds).catch(() => {});
       }
     };
 
     const handleTypingStart = ({ conversationId: typingConvId, userId }) => {
-      if (typingConvId === conversationId && String(userId) !== currentUserId) {
+      if (String(typingConvId) === conversationId && String(userId) !== currentUserId) {
         setIsPartnerTyping(true);
       }
     };
 
     const handleTypingStop = ({ conversationId: typingConvId, userId }) => {
-      if (typingConvId === conversationId && String(userId) !== currentUserId) {
+      if (String(typingConvId) === conversationId && String(userId) !== currentUserId) {
         setIsPartnerTyping(false);
       }
     };
 
     const handleCapsuleCreated = (capsule) => {
-      if (capsule.conversationId === conversationId) {
-        if (!isArchived) playMessageReceiveSound();
+      if (String(capsule.conversationId) === conversationId) {
+        if (!isArchivedRef.current) playMessageReceiveSound();
         setCapsules((prev) => {
-          if (prev.some((c) => c._id === capsule._id)) return prev;
+          if (prev.some((c) => String(c._id) === String(capsule._id))) return prev;
           return [...prev, capsule];
         });
       }
     };
 
     const handleCapsuleUpdated = (updated) => {
-      if (updated.conversationId === conversationId) {
-        setCapsules((prev) => prev.map((c) => (c._id === updated._id ? updated : c)));
+      if (String(updated.conversationId) === conversationId) {
+        setCapsules((prev) =>
+          prev.map((c) => (String(c._id) === String(updated._id) ? updated : c))
+        );
       }
     };
 
     const handleCapsuleCancelled = ({ capsuleId }) => {
-      setCapsules((prev) => prev.filter((c) => c._id !== capsuleId));
+      setCapsules((prev) => prev.filter((c) => String(c._id) !== String(capsuleId)));
     };
 
     const handleCapsuleUnlocked = (unlocked) => {
-      if (unlocked.conversationId === conversationId) {
-        setCapsules((prev) => prev.map((c) => (c._id === unlocked._id ? unlocked : c)));
+      if (String(unlocked.conversationId) === conversationId) {
+        setCapsules((prev) =>
+          prev.map((c) => (String(c._id) === String(unlocked._id) ? unlocked : c))
+        );
       }
     };
 
     const handleGroupUpdated = (updatedGroup) => {
-      if (updatedGroup._id === conversationId) {
-        onConversationUpdated?.(updatedGroup);
+      if (String(updatedGroup._id) === conversationId) {
+        onConversationUpdatedRef.current?.(updatedGroup);
       }
     };
 
@@ -467,7 +510,7 @@ const ChatWindow = ({
       socket.off('capsule:unlocked', handleCapsuleUnlocked);
       socket.off('group:updated', handleGroupUpdated);
     };
-  }, [socket, conversationId, currentUserId, isArchived, onMessageSentUpdate, onConversationUpdated]);
+  }, [socket, conversationId, currentUserId]);
 
   useEffect(() => {
     const handleSynced = (e) => {
@@ -515,7 +558,7 @@ const ChatWindow = ({
 
     const payload = {
       conversationId,
-      receiverId: isGroup ? null : partner._id,
+      receiverId: isGroup ? null : String(partner._id),
       type,
       content,
       mediaUrl,
@@ -603,7 +646,6 @@ const ChatWindow = ({
         abortController.signal
       );
 
-      // Abort message dispatch if the user cancelled right as upload finished
       if (abortController.signal.aborted) return;
 
       if (!uploaded?.secureUrl) {
@@ -612,7 +654,7 @@ const ChatWindow = ({
 
       const payload = {
         conversationId,
-        receiverId: isGroup ? null : partner._id,
+        receiverId: isGroup ? null : String(partner._id),
         type: mediaType,
         content: caption,
         mediaUrl: uploaded.secureUrl,
@@ -632,7 +674,6 @@ const ChatWindow = ({
       }
     } catch (error) {
       setMessages((prev) => prev.filter((m) => m.clientTempId !== clientTempId));
-      // Show retry preview only for genuine upload/network errors, not user cancellation
       if (!error?.isCanceled && !abortController.signal.aborted) {
         console.error('Background media upload failed:', error);
         setMediaError(error.message || 'Media upload failed. Please try again.');
@@ -648,7 +689,7 @@ const ChatWindow = ({
     if (!socket?.connected || !conversationId || isBlocked || isSyncLocked) return;
     socket.emit(isTyping ? 'typing:start' : 'typing:stop', {
       conversationId,
-      receiverId: isGroup ? null : partner?._id,
+      receiverId: isGroup ? null : String(partner?._id || ''),
     });
   };
 
@@ -697,7 +738,7 @@ const ChatWindow = ({
         isArchived={isArchived}
         isBlocked={isBlocked}
         onToggleArchive={() => onToggleArchive?.(conversationId)}
-        onToggleBlock={() => partner && onToggleBlock?.(partner._id)}
+        onToggleBlock={() => partner && onToggleBlock?.(String(partner._id))}
         onBackMobile={onBackMobile}
         onStartCall={handleGuardedStartCall}
         onOpenCreateGroup={() => setShowCreateGroup(true)}
@@ -724,7 +765,7 @@ const ChatWindow = ({
             const isFirstUnread =
               item.kind === 'message' &&
               firstUnreadMessageId &&
-              item.data._id === firstUnreadMessageId;
+              String(item.data._id) === String(firstUnreadMessageId);
 
             if (isFirstUnread) {
               elements.push(
@@ -749,7 +790,7 @@ const ChatWindow = ({
                   }}
                   onCancelCapsule={async (capsuleId) => {
                     await chatService.cancelTimeCapsule(capsuleId);
-                    setCapsules((prev) => prev.filter((c) => c._id !== capsuleId));
+                    setCapsules((prev) => prev.filter((c) => String(c._id) !== String(capsuleId)));
                   }}
                   onRefreshCapsules={async () => {
                     const capRes = await chatService.getTimeCapsules(conversationId);
@@ -757,7 +798,7 @@ const ChatWindow = ({
                   }}
                   onCapsuleUpdated={(updatedCap) => {
                     setCapsules((prev) =>
-                      prev.map((c) => (c._id === updatedCap._id ? updatedCap : c))
+                      prev.map((c) => (String(c._id) === String(updatedCap._id) ? updatedCap : c))
                     );
                   }}
                 />
@@ -800,7 +841,7 @@ const ChatWindow = ({
           <p className="synq-blocked-banner-text">
             You have blocked <strong>{partner?.name}</strong>. Unblock them to send messages again.
           </p>
-          <Button variant="secondary" onClick={() => onToggleBlock?.(partner._id)}>
+          <Button variant="secondary" onClick={() => onToggleBlock?.(String(partner._id))}>
             Unblock {partner?.name}
           </Button>
         </div>
@@ -852,7 +893,7 @@ const ChatWindow = ({
       {showCapsuleForm && !isSyncLocked && (
         <TimeCapsuleForm
           conversationId={conversationId}
-          receiverId={isGroup ? null : partner?._id}
+          receiverId={isGroup ? null : String(partner?._id || '')}
           existingCapsule={editingCapsule}
           onClose={() => {
             setShowCapsuleForm(false);
@@ -862,7 +903,7 @@ const ChatWindow = ({
             playMessageSendSound();
             setCapsules((prev) =>
               isEdit
-                ? prev.map((c) => (c._id === savedCapsule._id ? savedCapsule : c))
+                ? prev.map((c) => (String(c._id) === String(savedCapsule._id) ? savedCapsule : c))
                 : [...prev, savedCapsule]
             );
             setShowCapsuleForm(false);
@@ -889,7 +930,7 @@ const ChatWindow = ({
         onClose={() => setShowMediaLinksDocs(false)}
         conversation={conversation}
         onMessagesDeleted={(deletedIds) => {
-          setMessages((prev) => prev.filter((m) => !deletedIds.includes(m._id)));
+          setMessages((prev) => prev.filter((m) => !deletedIds.includes(String(m._id))));
         }}
       />
     </section>

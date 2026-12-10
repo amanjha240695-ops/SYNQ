@@ -10,6 +10,7 @@ import { saveMessagesToLocal } from '../database/stores/messagesStore';
 
 export const SocketContext = createContext(null);
 
+// Provide authenticated Socket.IO client instance, presence state, and offline queue sync
 export const SocketProvider = ({ children }) => {
   const { isAuthenticated } = useAuth();
   const isBrowserOnline = useOnlineStatus();
@@ -49,6 +50,7 @@ export const SocketProvider = ({ children }) => {
     if (!isAuthenticated) {
       setSocket(null);
       setIsConnected(false);
+      setOnlineUserIds([]);
       return;
     }
 
@@ -66,15 +68,19 @@ export const SocketProvider = ({ children }) => {
     };
 
     const handleOnlineUsers = (ids) => {
-      setOnlineUserIds(ids || []);
+      const normalizedIds = Array.isArray(ids) ? ids.map((id) => String(id)) : [];
+      setOnlineUserIds(normalizedIds);
     };
 
     const handleUserStatus = ({ userId, isOnline }) => {
+      const normalizedId = String(userId || '');
+      if (!normalizedId) return;
+
       setOnlineUserIds((prev) => {
         if (isOnline) {
-          return prev.includes(userId) ? prev : [...prev, userId];
+          return prev.includes(normalizedId) ? prev : [...prev, normalizedId];
         }
-        return prev.filter((id) => id !== userId);
+        return prev.filter((id) => id !== normalizedId);
       });
     };
 

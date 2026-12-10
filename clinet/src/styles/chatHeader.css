@@ -1,3 +1,6 @@
+/* =========================================
+   ChatHeader Layout & Mood Badge Styles
+   ========================================= */
 .synq-header-profile-trigger {
   display: flex;
   align-items: center;
@@ -13,11 +16,17 @@
 .synq-header-name {
   font-weight: 700;
   font-size: 0.98rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .synq-header-subtext {
   font-size: 0.78rem;
   color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .synq-header-subtext.typing {
@@ -26,6 +35,54 @@
 
 .synq-header-actions-wrap {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.synq-mood-label-desktop {
+  display: inline;
+}
+
+.synq-mood-label-mobile {
+  display: none;
+}
+
+/* Keep the header compact on mobile screens so name and call buttons have clean space */
+@media (max-width: 640px) {
+  .synq-header-profile-trigger {
+    gap: 8px;
+  }
+
+  .synq-header-name {
+    font-size: 0.9rem;
+  }
+
+  .synq-header-subtext {
+    font-size: 0.72rem;
+  }
+
+  .synq-header-actions-wrap {
+    gap: 4px;
+  }
+
+  .synq-mood-label-desktop {
+    display: none;
+  }
+
+  .synq-mood-label-mobile {
+    display: inline;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .synq-mood-pill {
+    padding: 4px 8px;
+    gap: 4px;
+    border-radius: 999px;
+  }
 }
 
 .synq-header-menu {

@@ -16,6 +16,7 @@ import { formatMessageTime } from '../../utils/formatDate';
 import { MESSAGE_TYPES } from '../../utils/constants';
 import '../../styles/message.css';
 
+// Convert raw byte counts into a compact human-readable file size string
 const formatFileSize = (bytes) => {
   if (!bytes || bytes <= 0) return 'Document';
   if (bytes < 1024) return `${bytes} B`;
@@ -23,6 +24,7 @@ const formatFileSize = (bytes) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+// Render an individual chat message bubble, media card, or call history item
 const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
   const { user } = useAuth();
   const [showReceipts, setShowReceipts] = useState(false);
@@ -151,7 +153,7 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
                   <img src={message.mediaUrl} alt="Shared media" className="synq-msg-media" />
                   {isUploading && renderCancelUploadOverlay()}
                 </div>
-                {message.content && <div>{message.content}</div>}
+                {message.content && <div className="synq-msg-text">{message.content}</div>}
                 {!isUploading && (
                   <div className="synq-expiry-note">Saved for 30 days. Download to keep permanently.</div>
                 )}
@@ -172,7 +174,7 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
                   <video src={message.mediaUrl} controls={!isUploading} className="synq-msg-media" />
                   {isUploading && renderCancelUploadOverlay()}
                 </div>
-                {message.content && <div>{message.content}</div>}
+                {message.content && <div className="synq-msg-text">{message.content}</div>}
                 {!isUploading && (
                   <div className="synq-expiry-note">Saved for 30 days. Download to keep permanently.</div>
                 )}
@@ -226,7 +228,9 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
                     </button>
                   )}
                 </div>
-                {message.content && <div className="synq-msg-caption-spaced">{message.content}</div>}
+                {message.content && (
+                  <div className="synq-msg-text synq-msg-caption-spaced">{message.content}</div>
+                )}
               </div>
             )}
           </>
@@ -235,7 +239,9 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
         {message.type === MESSAGE_TYPES.AUDIO && message.mediaUrl && (
           <div>
             <audio src={message.mediaUrl} controls className="synq-msg-audio-player" />
-            {message.content && <div className="synq-msg-audio-caption">{message.content}</div>}
+            {message.content && (
+              <div className="synq-msg-text synq-msg-audio-caption">{message.content}</div>
+            )}
           </div>
         )}
 
@@ -244,7 +250,7 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
         )}
 
         {(message.type === MESSAGE_TYPES.TEXT || message.type === MESSAGE_TYPES.TIME_CAPSULE) && (
-          <div>{message.content}</div>
+          <div className="synq-msg-text">{message.content}</div>
         )}
 
         {showReceipts && isGroup && isSent && receipts.length > 0 && (
