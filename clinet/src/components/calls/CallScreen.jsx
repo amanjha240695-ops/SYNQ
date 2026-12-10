@@ -294,6 +294,7 @@ const CallSession = ({
         };
 
         peer.onicecandidate = (event) => {
+          console.log('[call] ice candidate:', event.candidate);
           if (!event.candidate) return;
           if (!offerSent) {
             queuedLocalCandidates.push(event.candidate);
