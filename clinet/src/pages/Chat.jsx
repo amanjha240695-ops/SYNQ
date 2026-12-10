@@ -6,7 +6,11 @@ import { chatService } from '../services/chatService';
 import { syncService } from '../services/syncService';
 import api from '../services/api';
 import { getLocalConversations, saveConversationsToLocal } from '../database/stores/messagesStore';
-import { playMessageReceiveSound } from '../utils/soundEngine';
+import {
+  playMessageReceiveSound,
+  startIncomingRingtone,
+  stopIncomingRingtone,
+} from '../utils/soundEngine';
 import MainLayout from '../components/layout/MainLayout';
 import Sidebar from '../components/layout/Sidebar';
 import ChatWindow from '../components/chat/ChatWindow';
@@ -211,6 +215,9 @@ const Chat = () => {
         callType: callType || 'audio',
         earlyCandidates,
       });
+
+      // Start looping incoming ringtone immediately when incoming call arrives
+      startIncomingRingtone();
     };
 
     // Buffer ICE candidates in case they reach this device before the call offer does
@@ -512,8 +519,9 @@ const Chat = () => {
     });
   };
 
-  // Close the call screen and drop any leftover buffered ICE candidates
+  // Close the call screen, stop any active ringtone, and drop leftover buffered ICE candidates
   const handleCloseCall = useCallback(() => {
+    stopIncomingRingtone();
     earlyCandidatesRef.current = {};
     setCallState(null);
   }, []);

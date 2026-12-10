@@ -11,37 +11,38 @@ let audioUnlocked = false;
 if (typeof window !== 'undefined') {
   const unlockAllAudio = () => {
     if (audioUnlocked) return;
-    audioUnlocked = true;
 
     try {
       messageAudio = new Audio('/sounds/message.mp3');
       messageAudio.volume = 0;
-      messageAudio
-        .play()
-        .then(() => {
-          messageAudio.pause();
-          messageAudio.currentTime = 0;
-          messageAudio.volume = 0.8;
-        })
-        .catch(() => {});
 
       ringtoneAudio = new Audio('/sounds/ringtone.mp3');
       ringtoneAudio.loop = true;
       ringtoneAudio.volume = 0;
-      ringtoneAudio
-        .play()
-        .then(() => {
-          ringtoneAudio.pause();
-          ringtoneAudio.currentTime = 0;
-          ringtoneAudio.volume = 0.9;
-        })
-        .catch(() => {});
-    } catch {
-      // Ignore unlock errors
-    }
 
-    window.removeEventListener('click', unlockAllAudio);
-    window.removeEventListener('keydown', unlockAllAudio);
+      const msgUnlock = messageAudio.play().then(() => {
+        messageAudio.pause();
+        messageAudio.currentTime = 0;
+        messageAudio.volume = 0.8;
+      });
+
+      const ringUnlock = ringtoneAudio.play().then(() => {
+        ringtoneAudio.pause();
+        ringtoneAudio.currentTime = 0;
+        ringtoneAudio.volume = 0.9;
+      });
+
+      Promise.allSettled([msgUnlock, ringUnlock]).then((results) => {
+        const anySucceeded = results.some((r) => r.status === 'fulfilled');
+        if (anySucceeded) {
+          audioUnlocked = true;
+          window.removeEventListener('click', unlockAllAudio);
+          window.removeEventListener('keydown', unlockAllAudio);
+        }
+      });
+    } catch {
+      // Ignore unlock errors until a later user interaction
+    }
   };
 
   window.addEventListener('click', unlockAllAudio);
@@ -77,12 +78,12 @@ export const startIncomingRingtone = () => {
   try {
     if (!ringtoneAudio) {
       ringtoneAudio = new Audio('/sounds/ringtone.mp3');
-      ringtoneAudio.loop = true;
     }
+    ringtoneAudio.loop = true;
     ringtoneAudio.volume = 0.9;
     ringtoneAudio.currentTime = 0;
     ringtoneAudio.play().catch((err) => {
-      console.warn('Ringtone blocked until user clicks inside the window:', err.message);
+      console.warn('Ringtone blocked until user interacts with the page:', err.message);
     });
   } catch (err) {
     console.error('Ringtone playback failed:', err);
