@@ -46,6 +46,19 @@ const CallSession = ({
   const callSecondsRef = useRef(0);
   const isConnectedRef = useRef(false);
 
+  // True once the other side answered (caller) or once we accepted (callee); stops the ring timeout
+  const answeredRef = useRef(!callState?.isIncoming ? false : false);
+
+  // Keep the latest call state in a ref so the WebRTC effect does not restart when the parent re-renders
+  const callStateRef = useRef(callState);
+  useEffect(() => {
+    callStateRef.current = callState;
+  }, [callState]);
+
+  // Primitive values used as stable effect dependencies
+  const targetUserId = callState?.targetUser?._id;
+  const callType = callState?.callType;
+
   useEffect(() => {
     callSecondsRef.current = callSeconds;
   }, [callSeconds]);
@@ -75,6 +88,7 @@ const CallSession = ({
           const convRes = await chatService.accessOrCreateConversation(callState.targetUser._id);
           convId = convRes.data?.conversation?._id;
         }
+
         if (!convId || !callState.targetUser?._id) return;
 
         const labelMap = {
@@ -110,11 +124,20 @@ const CallSession = ({
     stopIncomingRingtone();
     localStreamRef.current?.getTracks().forEach((track) => track.stop());
     localStreamRef.current = null;
-    peerRef.current?.close();
+    if (peerRef.current) {
+      peerRef.current.onconnectionstatechange = null;
+      peerRef.current.oniceconnectionstatechange = null;
+      peerRef.current.ontrack = null;
+      peerRef.current.onicecandidate = null;
+      peerRef.current.close();
+    }
     peerRef.current = null;
   }, []);
 
   const handleRingTimeout = useEffectEvent(() => {
+    // Ignore the timeout if the call was already answered or connected
+    if (isConnectedRef.current || answeredRef.current) return;
+
     setStatusText('No Answer — Call Ended');
     if (socket && callState?.targetUser?._id) {
       socket.emit('call:end', { to: callState.targetUser._id });
@@ -127,17 +150,16 @@ const CallSession = ({
   // Enforce 45-second ringing timeout if the call is not answered
   useEffect(() => {
     if (!callState || isConnected || isCallLocked) return;
-
     const ringTimer = setTimeout(() => {
       handleRingTimeout();
     }, RING_TIMEOUT_MS);
-
     return () => clearTimeout(ringTimer);
   }, [callState, isConnected, isCallLocked]);
 
   // Play custom ringtone while incoming call is ringing
   useEffect(() => {
     if (isCallLocked) return;
+
     if (callState?.isIncoming && !hasAccepted) {
       startIncomingRingtone();
     } else {
@@ -169,13 +191,15 @@ const CallSession = ({
     setTimeout(() => onCloseCall(), 800);
   });
 
+  // Listen for signaling events as soon as the call screen mounts (even while ringing)
   useEffect(() => {
-    if (!callState || !socket || isCallLocked) return;
+    if (!socket || !targetUserId || isCallLocked) return;
 
     const handleDeclined = () => onDeclinedEvent();
     const handleBlocked = (payload) => onBlockedEvent(payload);
     const handleEnded = () => onEndedEvent();
 
+    // Queue ICE candidates until the remote description exists, then add them directly
     const handleCandidate = async ({ candidate }) => {
       if (!candidate) return;
       if (peerRef.current && peerRef.current.remoteDescription) {
@@ -196,12 +220,32 @@ const CallSession = ({
       socket.off('call:ended', handleEnded);
       socket.off('call:ice-candidate', handleCandidate);
     };
-  }, [callState, socket, isCallLocked]);
+  }, [socket, targetUserId, isCallLocked]);
 
+  // Build the peer connection once the call is accepted (callee) or started (caller)
   useEffect(() => {
-    if (!callState || !socket || !hasAccepted || isCallLocked) return;
+    if (!socket || !targetUserId || !hasAccepted || isCallLocked) return;
 
     let isCancelled = false;
+    const activeCall = callStateRef.current;
+
+    // Attach the remote stream to both the video and audio elements and force playback for mobile browsers
+    const attachRemoteStream = (remoteStream) => {
+      if (remoteVideoRef.current && remoteVideoRef.current.srcObject !== remoteStream) {
+        remoteVideoRef.current.srcObject = remoteStream;
+        remoteVideoRef.current.play?.().catch(() => {});
+      }
+      if (remoteAudioRef.current && remoteAudioRef.current.srcObject !== remoteStream) {
+        remoteAudioRef.current.srcObject = remoteStream;
+        remoteAudioRef.current.play?.().catch(() => {});
+      }
+    };
+
+    // Mark the call as connected only when the transport is really up
+    const markConnected = () => {
+      setIsConnected(true);
+      setStatusText('Connected');
+    };
 
     const setupWebRTC = async () => {
       try {
@@ -211,7 +255,7 @@ const CallSession = ({
             noiseSuppression: true,
             autoGainControl: true,
           },
-          video: callState.callType === 'video',
+          video: callType === 'video',
         });
 
         if (isCancelled) {
@@ -220,6 +264,7 @@ const CallSession = ({
         }
 
         localStreamRef.current = stream;
+
         if (localVideoRef.current) {
           localVideoRef.current.srcObject = stream;
           localVideoRef.current.muted = true;
@@ -231,28 +276,38 @@ const CallSession = ({
         stream.getTracks().forEach((track) => peer.addTrack(track, stream));
 
         peer.ontrack = (event) => {
-          const remoteStream = event.streams[0];
-          if (remoteVideoRef.current) {
-            remoteVideoRef.current.srcObject = remoteStream;
-          }
-          if (remoteAudioRef.current) {
-            remoteAudioRef.current.srcObject = remoteStream;
-          }
-          setIsConnected(true);
-          setStatusText('Connected');
+          const remoteStream = event.streams[0] || new MediaStream([event.track]);
+          attachRemoteStream(remoteStream);
         };
 
         peer.onicecandidate = (event) => {
           if (event.candidate) {
             socket.emit('call:ice-candidate', {
-              to: callState.targetUser._id,
+              to: targetUserId,
               candidate: event.candidate,
             });
           }
         };
 
-        if (callState.isIncoming && callState.offer) {
-          await peer.setRemoteDescription(new RTCSessionDescription(callState.offer));
+        peer.onconnectionstatechange = () => {
+          if (peer.connectionState === 'connected') {
+            markConnected();
+          } else if (peer.connectionState === 'failed') {
+            setStatusText('Connection failed');
+          }
+        };
+
+        peer.oniceconnectionstatechange = () => {
+          if (['connected', 'completed'].includes(peer.iceConnectionState)) {
+            markConnected();
+          } else if (peer.iceConnectionState === 'failed') {
+            setStatusText('Connection failed');
+          }
+        };
+
+        if (activeCall?.isIncoming && activeCall.offer) {
+          // Callee: apply the caller's offer, flush queued candidates, then answer
+          await peer.setRemoteDescription(new RTCSessionDescription(activeCall.offer));
 
           for (const cand of pendingCandidatesRef.current) {
             await peer.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
@@ -261,35 +316,44 @@ const CallSession = ({
 
           const answer = await peer.createAnswer();
           await peer.setLocalDescription(answer);
-          socket.emit('call:answer', { to: callState.targetUser._id, answer });
-          setIsConnected(true);
-          setStatusText('Connected');
+
+          socket.emit('call:answer', { to: targetUserId, answer });
+          setStatusText('Connecting...');
         } else {
+          // Caller: create and send the offer
           const offer = await peer.createOffer();
           await peer.setLocalDescription(offer);
+
           socket.emit('call:offer', {
-            to: callState.targetUser._id,
+            to: targetUserId,
             offer,
-            callType: callState.callType,
+            callType,
           });
         }
       } catch (error) {
         console.error('WebRTC setup error:', error);
         setStatusText('Microphone/Camera permission denied');
+
+        // Let the other side know the call cannot continue
+        socket.emit('call:end', { to: targetUserId });
+        setTimeout(() => onCloseCall(), 1500);
       }
     };
 
     setupWebRTC();
 
+    // Caller: the callee answered, so apply the answer and flush queued candidates
     const handleAccepted = async ({ answer }) => {
       if (peerRef.current && answer) {
+        answeredRef.current = true;
+        setStatusText('Connecting...');
+
         await peerRef.current.setRemoteDescription(new RTCSessionDescription(answer));
+
         for (const cand of pendingCandidatesRef.current) {
           await peerRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
         }
         pendingCandidatesRef.current = [];
-        setIsConnected(true);
-        setStatusText('Connected');
       }
     };
 
@@ -300,7 +364,7 @@ const CallSession = ({
       socket.off('call:accepted', handleAccepted);
       cleanupMedia();
     };
-  }, [callState, socket, hasAccepted, cleanupMedia, isCallLocked]);
+  }, [socket, targetUserId, callType, hasAccepted, cleanupMedia, isCallLocked]);
 
   if (isCallLocked) {
     return (
@@ -327,6 +391,7 @@ const CallSession = ({
 
   const handleReceiveCall = () => {
     stopIncomingRingtone();
+    answeredRef.current = true;
     setStatusText('Connecting...');
     setHasAccepted(true);
   };
@@ -371,7 +436,11 @@ const CallSession = ({
       <div className="synq-modal-card synq-call-card">
         <audio ref={remoteAudioRef} autoPlay playsInline />
 
-        <ProfilePicture src={callState.targetUser?.avatar} name={callState.targetUser?.name} size={82} />
+        <ProfilePicture
+          src={callState.targetUser?.avatar}
+          name={callState.targetUser?.name}
+          size={82}
+        />
         <h3 className="synq-call-name">
           {callState.targetUser?.name}
         </h3>
@@ -411,7 +480,6 @@ const CallSession = ({
               </button>
               <span className="synq-call-incoming-label">Decline</span>
             </div>
-
             <div className="synq-call-incoming-item">
               <button
                 type="button"

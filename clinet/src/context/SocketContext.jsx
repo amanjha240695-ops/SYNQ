@@ -14,7 +14,6 @@ export const SocketContext = createContext(null);
 export const SocketProvider = ({ children }) => {
   const { isAuthenticated } = useAuth();
   const isBrowserOnline = useOnlineStatus();
-
   const [socket, setSocket] = useState(null);
   const [isConnected, setIsConnected] = useState(false);
   const [onlineUserIds, setOnlineUserIds] = useState([]);
@@ -58,13 +57,38 @@ export const SocketProvider = ({ children }) => {
     setSocket(clientSocket);
     clientSocket.connect();
 
+    // Track whether this is the first connection so reconnects can trigger a message resync
+    let hasConnectedOnce = false;
+
     const handleConnect = () => {
       setIsConnected(true);
       syncPendingMessages(clientSocket);
+
+      // Tell open chat screens to refetch anything missed while the socket was down
+      if (hasConnectedOnce) {
+        window.dispatchEvent(new CustomEvent('synq:socket-resumed'));
+      }
+      hasConnectedOnce = true;
     };
 
     const handleDisconnect = () => {
       setIsConnected(false);
+    };
+
+    // Log connection failures so auth/CORS/cookie problems on phones become visible in the console
+    const handleConnectError = (error) => {
+      console.error('Socket connect error:', error?.message || error);
+    };
+
+    // Mobile browsers freeze background tabs; force a reconnect and resync when the app returns
+    const handleResume = () => {
+      if (document.visibilityState === 'hidden') return;
+
+      if (!clientSocket.connected) {
+        clientSocket.connect();
+      } else {
+        window.dispatchEvent(new CustomEvent('synq:socket-resumed'));
+      }
     };
 
     const handleOnlineUsers = (ids) => {
@@ -90,16 +114,27 @@ export const SocketProvider = ({ children }) => {
 
     clientSocket.on('connect', handleConnect);
     clientSocket.on('disconnect', handleDisconnect);
+    clientSocket.on('connect_error', handleConnectError);
     clientSocket.on('users:online', handleOnlineUsers);
     clientSocket.on('user:status', handleUserStatus);
     clientSocket.on('notification:new', handleNewNotification);
 
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('online', handleResume);
+
     return () => {
       clientSocket.off('connect', handleConnect);
       clientSocket.off('disconnect', handleDisconnect);
+      clientSocket.off('connect_error', handleConnectError);
       clientSocket.off('users:online', handleOnlineUsers);
       clientSocket.off('user:status', handleUserStatus);
       clientSocket.off('notification:new', handleNewNotification);
+
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('online', handleResume);
+
       clientSocket.disconnect();
       setSocket(null);
       setIsConnected(false);

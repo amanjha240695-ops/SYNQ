@@ -1,6 +1,7 @@
 /* =========================================
    ChatHeader Layout & Mood Badge Styles
    ========================================= */
+
 .synq-header-profile-trigger {
   display: flex;
   align-items: center;
@@ -67,21 +68,9 @@
     gap: 4px;
   }
 
-  .synq-mood-label-desktop {
-    display: none;
-  }
-
-  .synq-mood-label-mobile {
-    display: inline;
-    font-size: 0.7rem;
-    font-weight: 600;
-    line-height: 1;
-  }
-
+  /* Hide the mood pill on phones completely; it stays on laptop/tablet and in Settings */
   .synq-mood-pill {
-    padding: 4px 8px;
-    gap: 4px;
-    border-radius: 999px;
+    display: none !important;
   }
 }
 
