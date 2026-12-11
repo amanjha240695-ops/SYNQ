@@ -16,6 +16,7 @@ const parseCookieValue = (cookieHeader, targetName) => {
   for (const pair of pairs) {
     const idx = pair.indexOf('=');
     if (idx === -1) continue;
+
     const key = pair.slice(0, idx).trim();
     if (key === targetName) {
       return decodeURIComponent(pair.slice(idx + 1).trim());
@@ -102,8 +103,10 @@ const initializeSocket = (io) => {
 
   io.on('connection', (socket) => {
     const userRoomId = String(socket.user._id);
+
     // Join personal room so direct user-targeted events (like Sync requests, messages, calls) arrive reliably
     socket.join(userRoomId);
+
     console.log(`Authenticated socket connected: ${socket.user.username} (${socket.id})`);
 
     registerPresenceHandlers(io, socket);
@@ -113,6 +116,7 @@ const initializeSocket = (io) => {
     socket.on('call:offer', async ({ to, offer, callType } = {}) => {
       try {
         const targetId = String(to || '');
+
         if (!mongoose.isValidObjectId(targetId) || userRoomId === targetId) {
           return;
         }
@@ -147,6 +151,12 @@ const initializeSocket = (io) => {
           return;
         }
 
+        // Debug: show how many sockets the receiver currently has in their personal room
+        const targetSockets = await io.in(targetId).fetchSockets();
+        console.log(
+          `[call] offer from ${userRoomId} to ${targetId}; receiver sockets online: ${targetSockets.length}`
+        );
+
         io.to(targetId).emit('call:incoming', {
           from: userRoomId,
           caller: {
@@ -167,6 +177,7 @@ const initializeSocket = (io) => {
       try {
         const targetId = String(to || '');
         if (!(await canSignalPeer(socket.user._id, targetId))) return;
+
         io.to(targetId).emit('call:accepted', { from: userRoomId, answer });
       } catch (err) {
         console.error('Call answer error:', err);
@@ -177,6 +188,7 @@ const initializeSocket = (io) => {
       try {
         const targetId = String(to || '');
         if (!(await canSignalPeer(socket.user._id, targetId))) return;
+
         io.to(targetId).emit('call:ice-candidate', { from: userRoomId, candidate });
       } catch (err) {
         console.error('Call ICE candidate error:', err);
@@ -187,6 +199,7 @@ const initializeSocket = (io) => {
       try {
         const targetId = String(to || '');
         if (!(await canSignalPeer(socket.user._id, targetId))) return;
+
         io.to(targetId).emit('call:declined', { from: userRoomId });
       } catch (err) {
         console.error('Call decline error:', err);
@@ -197,6 +210,7 @@ const initializeSocket = (io) => {
       try {
         const targetId = String(to || '');
         if (!(await canSignalPeer(socket.user._id, targetId))) return;
+
         io.to(targetId).emit('call:ended', { from: userRoomId });
       } catch (err) {
         console.error('Call end error:', err);
