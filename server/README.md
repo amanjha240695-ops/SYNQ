@@ -1,31 +1,33 @@
-# SYNQ — Real-Time Messaging, Chat & Calling Application
+SYNQ — Real-Time Messaging, Chat & Calling Application
 
-SYNQ is a full-stack real-time messaging and communication web application built with React + Vite on the frontend (clinet), Node.js + Express.js + Socket.IO + MongoDB (Mongoose) on the backend (server), and Cloudinary for media and avatar storage.
+SYNQ is a full-stack real-time messaging, chat, and calling web application built with React + Vite on the frontend (clinet), Node.js + Express.js + Socket.IO + MongoDB (Mongoose) on the backend (server), and Cloudinary for media and avatar storage. The frontend is hosted on Vercel and the backend runs on Render.
 
-It is designed so that anyone reading this README.md can understand the architecture, request/event flows, features, and folder responsibilities—and jump straight into the right file when inspecting or extending the code. (Note: The backend is currently run locally and has not been deployed to a live hosting server yet.)
+It is designed so that anyone reading this README.md can understand what SYNQ offers, how its HTTP and Socket.IO flows work, what each folder and file is responsible for, and jump straight into the right file when inspecting, debugging, or extending the codebase. Calling functionality and socket token synchronization issues have been resolved so real-time chat and calls work reliably across sessions.
 
----
+------------------------------------------------------------
 
-## 1. What SYNQ Has & What It Does
+1. What SYNQ Has & What It Does
 
-### Core Messaging & Real-Time Features
+Core Messaging, Chat & Calling Features
 - Authentication & Role Access: User registration/login with JWT authentication, protected REST routes, and role-based access (user / admin) via auth and admin middlewares.
-- 1:1 & Group Conversations: Start or reuse private conversations, create group chats, manage group members, and send/load message history.
-- Real-Time Socket Communication: Authenticated Socket.IO connections, room-based message delivery, live typing indicators, online/offline presence tracking, and per-conversation unread count updates.
-- Media, Avatars & Custom Stickers:
+- 1:1 & Group Conversations: Start or reuse direct/private conversations, create group chats, manage group members, and send/load message history.
+- Audio, Video & Group Calls: Real-time calling support (including 1:1 and group call flows) alongside call history/logs in chat so users can place and return calls seamlessly.
+- Messages, Emojis, Photos & Media Sharing:
+  - Send text messages, emojis, stickers, and media attachments (such as photos, videos, audio, and documents).
   - Upload chat media/files via Multer and stream to Cloudinary (synq_chat_media) with signature validation and automatic retry handling for transient upstream errors.
   - Upload profile avatars to synq_avatars, verify asset placement on Cloudinary, update MongoDB user records, and delete the previous avatar asset only after the new update succeeds.
   - Generate custom framed stickers (512x512 composition via Sharp) and store/fetch user stickers.
+- Real-Time Socket Communication: Authenticated Socket.IO connections, room-based message delivery, live typing indicators, online/offline presence tracking, and per-conversation unread count updates.
 - Time Capsules & Scheduled Jobs: Support scheduled/time-capsule message flows alongside background jobs/schedulers and media cleanup tasks.
 - Admin, Reviews & App Settings: Administrative routes/controllers, user moderation fields (suspension/block history), reviews, and persistent application settings (AppSetting).
 - Launch Cleanup Utility: A CLI cleanup utility (server/src/scripts/cleanForLaunch.js) that supports dry-run previews and removes test records while preserving the admin account and AppSetting.
 
----
+------------------------------------------------------------
 
-## 2. How SYNQ Works (End-to-End Flows)
+2. How SYNQ Works (End-to-End Flows)
 
-### A. HTTP + REST API Flow
-1. Client Request: React views/services (clinet/src) send authenticated requests (Bearer token or cookie/credentials as configured in the Axios client) to /api/... routes.
+A. HTTP + REST API Flow
+1. Client Request: React views/services (clinet/src) send authenticated requests (Bearer token and/or cookie/credentials as configured in the Axios client) to /api/... routes.
 2. Middleware Chain: Express (server/src/app.js) runs request parsing, CORS, validation (validators/), authentication (authMiddleware.js), and role checks (adminMiddleware.js).
 3. Controller -> Service -> Model:
    - Controllers (controllers/) parse HTTP input, invoke business logic, and format responses via utils/apiResponse.js.
@@ -33,25 +35,24 @@ It is designed so that anyone reading this README.md can understand the architec
    - Models (models/) define Mongoose schemas (User, Conversation, Message, Sticker, TimeCapsule, Review, AppSetting).
 4. Centralized Error Handling: Errors pass through middleware/errorMiddleware.js for consistent API error responses.
 
-### B. Real-Time Socket.IO Flow
-1. Socket Connection & Auth: The client connects to the Socket.IO server (server/src/server.js -> sockets/socketHandler.js) using the user's authentication credentials.
-2. Room Joining: Users join rooms tied to their active conversations so events only reach relevant participants.
+B. Real-Time Socket.IO Flow
+1. Socket Connection & Auth: The client connects to the Socket.IO server (server/src/server.js -> sockets/socketHandler.js) using the authenticated user's token and credentials.
+2. Room Joining: Users join rooms tied to their active conversations so real-time messages, call events, and updates only reach relevant participants.
 3. Live Events:
-   - Messages (sockets/messageHandler.js): Persists messages through the backend message flow and broadcasts new messages to room members in real time.
+   - Messages & Calls (sockets/messageHandler.js & sockets/socketHandler.js): Persists messages through the backend flow, broadcasts new messages and real-time events to room members, and supports live calling/signaling flows.
    - Presence & Typing (sockets/presenceHandler.js): Broadcasts online/offline status and short-lived typing indicators, while updating read/unread state when a chat is opened.
 
-### C. Profile Avatar Upload Flow
+C. Profile Avatar Upload Flow
 1. User picks an image file in the profile UI (clinet/src/components/common/ProfileCard.jsx).
 2. Upload service sends FormData (file + folder: "synq_avatars") to POST /api/upload/media.
 3. uploadController.js validates the file signature, streams it via a stream factory through cloudinaryService.js into synq_avatars (retrying transient 502/503/504 responses), and cleans up the local temp file.
 4. Client calls PUT /api/upload/avatar with avatarUrl and avatarPublicId.
 5. updateProfileAvatar verifies the asset on Cloudinary belongs to synq_avatars, saves the new URL and public ID on User, and deletes the old Cloudinary avatar afterward.
 
----
+------------------------------------------------------------
 
-## 3. Exact Project Structure & Where to Look
+3. Exact Project Structure & Where to Look
 
-```text
 synq/
 ├── clinet/                                # Frontend (React + Vite)
 │   └── src/
@@ -83,7 +84,7 @@ synq/
 │       │   └── timeCapsuleScheduler.js    # Cron/interval scheduler for time capsules
 │       ├── middleware/
 │       │   ├── adminMiddleware.js         # Restricts routes to admin users
-│       │   ├── authMiddleware.js          # Verifies JWT & attaches req.user
+│       │   ├── authMiddleware.js         # Verifies JWT & attaches req.user
 │       │   └── errorMiddleware.js         # Global Express error handler
 │       ├── models/
 │       │   ├── AppSetting.js              # Global application settings schema

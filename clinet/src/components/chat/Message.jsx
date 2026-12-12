@@ -67,6 +67,11 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
       titleText = `Outgoing ${callType} call`;
     }
 
+    // Avoid repeating the exact same status text in both the title and subtitle
+    const hasDistinctSubText =
+      Boolean(message.content) &&
+      message.content.trim().toLowerCase() !== titleText.trim().toLowerCase();
+
     return (
       <div className={`synq-msg-row ${isSent ? 'sent' : 'received'}`}>
         <div className="synq-msg-bubble synq-msg-call-bubble">
@@ -85,7 +90,9 @@ const Message = ({ message, isGroup = false, onCallBack, onCancelUpload }) => {
           <div className="synq-msg-call-info">
             <div className="synq-msg-call-title">{titleText}</div>
             <div className="synq-msg-call-sub">
-              {message.content} • {formatMessageTime(message.createdAt)}
+              {hasDistinctSubText
+                ? `${message.content} • ${formatMessageTime(message.createdAt)}`
+                : formatMessageTime(message.createdAt)}
             </div>
           </div>
 
