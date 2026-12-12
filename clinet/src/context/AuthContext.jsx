@@ -26,12 +26,13 @@ export const AuthProvider = ({ children }) => {
       return null;
     });
     localStorage.removeItem('synq_token');
+    localStorage.removeItem('token');
     localStorage.removeItem('synq_user');
-    // Remove the saved Bearer token used by api.js
+    // Remove the saved Bearer token used by api.js and socket.js
     setAuthToken(null);
   }, []);
 
-  // Verify httpOnly cookie session and load fresh user profile on initial mount
+  // Verify session and load fresh user profile on initial mount
   useEffect(() => {
     let isMounted = true;
 
@@ -39,6 +40,9 @@ export const AuthProvider = ({ children }) => {
       try {
         const res = await authService.getCurrentUser();
         if (isMounted && res.success && res.data?.user) {
+          if (res.data?.token) {
+            setAuthToken(res.data.token);
+          }
           setUser(res.data.user);
           localStorage.setItem('synq_user', JSON.stringify(res.data.user));
         }
@@ -95,7 +99,10 @@ export const AuthProvider = ({ children }) => {
   const login = async (credentials) => {
     const res = await authService.login(credentials);
     if (res.success && res.data?.user) {
-      localStorage.removeItem('synq_token');
+      const token = res.data?.token || res.token;
+      if (token) {
+        setAuthToken(token);
+      }
       localStorage.setItem('synq_user', JSON.stringify(res.data.user));
       setUser(res.data.user);
     }
@@ -105,7 +112,10 @@ export const AuthProvider = ({ children }) => {
   const register = async (payload) => {
     const res = await authService.register(payload);
     if (res.success && res.data?.user) {
-      localStorage.removeItem('synq_token');
+      const token = res.data?.token || res.token;
+      if (token) {
+        setAuthToken(token);
+      }
       localStorage.setItem('synq_user', JSON.stringify(res.data.user));
       setUser(res.data.user);
     }

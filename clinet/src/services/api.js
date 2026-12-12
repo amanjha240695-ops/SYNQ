@@ -1,15 +1,17 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../utils/constants';
 
-const TOKEN_STORAGE_KEY = 'synq_auth_token';
+export const TOKEN_STORAGE_KEY = 'synq_auth_token';
 
 // Save the JWT returned by login/register so it can be sent as a Bearer header
 export const setAuthToken = (token) => {
   try {
     if (token) {
       localStorage.setItem(TOKEN_STORAGE_KEY, token);
+      localStorage.setItem('synq_token', token);
     } else {
       localStorage.removeItem(TOKEN_STORAGE_KEY);
+      localStorage.removeItem('synq_token');
     }
   } catch {
     // Ignore storage errors (private mode or blocked storage)
@@ -19,7 +21,12 @@ export const setAuthToken = (token) => {
 // Read the saved JWT, if any
 export const getAuthToken = () => {
   try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
+    return (
+      localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      localStorage.getItem('synq_token') ||
+      localStorage.getItem('token') ||
+      null
+    );
   } catch {
     return null;
   }
